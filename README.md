@@ -128,6 +128,8 @@ onAdDontReward -> reward (...BWARewardHelper$b)
 
 **玩了个机儿**（酷安同名）
 
+GitHub：[@alei2020](https://github.com/alei2020)
+
 ## 免责声明
 
 - 仅供学习交流，请在 24 小时内删除
