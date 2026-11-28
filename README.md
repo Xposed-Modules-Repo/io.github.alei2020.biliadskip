@@ -124,6 +124,10 @@ onAdDontReward -> reward (...BWARewardHelper$b)
 - 测试环境：B站 9.21.0（versionCode 9210300）/ Android 17 / LSPosed 2.2.1
 - 理论上适用于 9.x 系列，其他版本未验证
 
+## 作者
+
+**玩了个机儿**（酷安同名）
+
 ## 免责声明
 
 - 仅供学习交流，请在 24 小时内删除
