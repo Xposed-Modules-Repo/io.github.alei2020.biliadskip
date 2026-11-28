@@ -1,6 +1,6 @@
 id=io.github.alei2020.biliadskip
 name=B站跳广告奖励
-version=v1.4
+version=1.4
 versionCode=5
 author=玩了个机儿（酷安同名）
 description=自动跳过B站开屏广告；激励广告点开即退也能拿到奖励（开屏净化 + 激励解锁 + 自动适配实现类）
