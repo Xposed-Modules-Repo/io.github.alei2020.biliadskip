@@ -1,0 +1,135 @@
+# B站跳广告奖励（BiliAdSkip）
+
+自动跳过 B站（哔哩哔哩）的**开屏广告**；**激励视频广告**点开即退也能拿到奖励，不用等 30 秒倒计时。
+
+适用于 B站 小说 / 短剧等小程序里的「看广告解锁章节」场景。
+
+---
+
+## 功能
+
+| 功能 | 效果 |
+|---|---|
+| **开屏广告** | 直接不显示，从图标点开就是主页 |
+| **激励广告** | 点开广告后立即返回，章节照样解锁 |
+| **自动适配** | 运行时自动发现 B站 的奖励回调实现类，B站 升级一般不用改代码 |
+| **可配置** | 保守 / 激进两种模式，可开关 |
+
+## 原理
+
+B站 没有使用任何第三方广告 SDK（穿山甲/优量汇/快手/AdMob 均无），全部自研。
+
+### 激励广告
+
+```
+小程序 JS → BWARewardAbility → BWARewardHelper.showRewardedVideoAd()
+          → IRewardAd（接口）
+            → RewardAdListener 实现类（每个广告场景一个）
+```
+
+`RewardAdListener` 里有两个关键回调：
+
+```java
+void onAdDontReward(int duration, int progress, int reason, RewardAdInfo info);  // 没看完 → 不给奖
+void onAdReward(int duration, int progress, RewardAdInfo info);                  // 看完  → 给奖
+```
+
+本模块把 **`onAdDontReward` 翻转成 `onAdReward`**，并吞掉原方法（避免内部状态被改回"未获得"），于是"提前退出"也被判定为看完了。
+
+> 试过在监听器构造后直接调 `onAdReward`：日志显示成功但奖励不到账——因为关闭广告时 B站 会用 `onAdDontReward` 把状态覆盖回 false。所以必须在"未获得"这个回调本身动手。
+
+### 开屏广告
+
+开屏广告走的是**磁盘缓存**，不是接口：
+
+```
+/data/data/tv.danmaku.bili/files/splash2/splash.json     ← 广告清单
+/data/data/tv.danmaku.bili/files/splash_top_view/        ← 素材缓存
+```
+
+模块在注入时（早于 B站 读取）把清单改写成空数组：
+
+```json
+{"max_time":0,"min_interval":0,"pull_interval":0,"show":[],"keep_ids":[]}
+```
+
+另有三层 hook 兜底：
+
+| 层 | 目标 |
+|---|---|
+| 2 | `tv.danmaku.bili.splash.ad.core.SplashManager.a` → 返回 null |
+| 3 | `tv.danmaku.bili.splash.shell.ColdSplashWrapper.a` → 返回 false |
+| 4 | `kntr.srcs.app.splash.startup.SplashContainerFragment` → 挂上就摘掉 |
+
+### 不依赖混淆类名
+
+奖励回调的实现类是混淆的（如 `fhp`、`nc8`、`p860`），升级就会变。模块做了两层：
+
+1. 已知类名快速路径
+2. **自动发现**：hook `ClassLoader.loadClass`，运行中一旦发现实现了 `RewardAdListener` 的类就立刻 hook
+
+---
+
+## 安装
+
+1. 手机需已 root 并安装 **LSPosed**
+2. 安装 `BiliUnlockAd-v*.apk`
+3. LSPosed 里启用模块，**作用域只勾 `哔哩哔哩`（tv.danmaku.bili）**
+4. 重启手机（或软重启 zygote）
+
+## 配置
+
+可选配置文件：`/data/local/tmp/bili_unlockad.conf`
+
+```ini
+# 跳过开屏广告（1=跳过，0=保留）
+splash_skip=1
+
+# 激励广告：0=保守（点开即退也能拿奖励，推荐）
+#           1=激进（连点都不用点，自动发奖，风控风险高）
+auto_reward=0
+
+# 仅在 auto_reward=1 时生效：自动关闭广告页
+auto_close=0
+
+# 发奖延迟（毫秒）
+delay_ms=400
+
+# 日志落盘到 /data/data/tv.danmaku.bili/files/bili_unlockad.log
+log_file=1
+```
+
+改完强停 B站 重开即可生效（不需要重启手机）。
+
+## 查看日志
+
+```bash
+adb shell su -c 'cat /data/data/tv.danmaku.bili/files/bili_unlockad.log'
+```
+
+正常应看到：
+
+```
+inject into tv.danmaku.bili mode=conservative splash_skip=true
+splash cache 已清空（开屏广告素材失效）
+splash hook ok: SplashManager
+discovered impl: com.bilibili.lib.fasthybrid.ability.ui.iaa.BWARewardHelper$b
+onAdDontReward -> reward (...BWARewardHelper$b)
+```
+
+---
+
+## 兼容性
+
+- 测试环境：B站 9.21.0（versionCode 9210300）/ Android 17 / LSPosed 2.2.1
+- 理论上适用于 9.x 系列，其他版本未验证
+
+## 免责声明
+
+- 仅供学习交流，请在 24 小时内删除
+- 使用后可能触发 B站 风控，账号风险自行承担
+- 请勿用于商业用途
+
+## 许可证
+
+MIT

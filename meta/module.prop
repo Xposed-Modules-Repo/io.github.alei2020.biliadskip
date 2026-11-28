@@ -1,0 +1,9 @@
+id=com.bili.unlockad
+name=B站跳广告奖励
+version=v1.4
+versionCode=5
+author=YG
+description=自动跳过B站开屏广告；激励广告点开即退也能拿到奖励（开屏净化 + 激励解锁 + 自动适配实现类）
+minApiVersion=93
+targetApiVersion=93
+staticScope=false
