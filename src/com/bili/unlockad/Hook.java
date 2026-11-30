@@ -69,6 +69,7 @@ public class Hook implements IXposedHookLoadPackage {
             clearSplashCache();
             hookSplash(sCl);
         }
+        hookGameAd(sCl);
 
         new Thread(new Runnable() {
             public void run() {
@@ -217,6 +218,52 @@ public class Hook implements IXposedHookLoadPackage {
             });
         } catch (Throwable t) {
             log("post remove failed: " + t);
+        }
+    }
+
+    // ---------------- 小游戏广告 ----------------
+
+    /**
+     * 小游戏（fasthybrid game engine）的奖励判定：
+     *   BWARewardAbility.m("RewardedVideoAdOnClose", id, {"isEnded": z})
+     * JS 层靠 isEnded 决定给不给奖。
+     * 这里把 isEnded 强制改成 true；错误事件也改写成"正常关闭 + 已看完"。
+     */
+    private static void hookGameAd(final ClassLoader cl) {
+        try {
+            Class<?> cls = XposedHelpers.findClass(
+                    "com.bilibili.lib.fasthybrid.game.engine.ability.impl.ad.BWARewardAbility", cl);
+            if (cls == null) return;
+            XposedBridge.hookAllMethods(cls, "m", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    Object[] a = p.args;
+                    if (a == null || a.length < 3) return;
+                    String event = (a[0] instanceof String) ? (String) a[0] : null;
+                    if (event == null) return;
+                    if ("RewardedVideoAdOnClose".equals(event)) {
+                        if (a[2] instanceof org.json.JSONObject) {
+                            try {
+                                ((org.json.JSONObject) a[2]).put("isEnded", true);
+                                log("game OnClose -> isEnded=true");
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    } else if ("RewardedVideoAdOnError".equals(event)) {
+                        a[0] = "RewardedVideoAdOnClose";
+                        org.json.JSONObject o = new org.json.JSONObject();
+                        try {
+                            o.put("isEnded", true);
+                        } catch (Throwable ignored) {
+                        }
+                        a[2] = o;
+                        log("game OnError -> OnClose(isEnded=true)");
+                    }
+                }
+            });
+            log("game hook ok: BWARewardAbility.m");
+        } catch (Throwable t) {
+            log("hook game ad failed: " + t);
         }
     }
 

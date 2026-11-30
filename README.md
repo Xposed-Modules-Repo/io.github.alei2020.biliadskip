@@ -11,7 +11,7 @@
 | 功能 | 效果 |
 |---|---|
 | **开屏广告** | 直接不显示，从图标点开就是主页 |
-| **激励广告** | 点开广告后立即返回，章节照样解锁 |
+| **激励广告** | 点开广告后立即返回，章节照样解锁（小程序 / 短剧 / **小游戏**） |
 | **自动适配** | 运行时自动发现 B站 的奖励回调实现类，B站 升级一般不用改代码 |
 | **可配置** | 保守 / 激进两种模式，可开关 |
 
@@ -60,6 +60,12 @@ void onAdReward(int duration, int progress, RewardAdInfo info);                 
 | 2 | `tv.danmaku.bili.splash.ad.core.SplashManager.a` → 返回 null |
 | 3 | `tv.danmaku.bili.splash.shell.ColdSplashWrapper.a` → 返回 false |
 | 4 | `kntr.srcs.app.splash.startup.SplashContainerFragment` → 挂上就摘掉 |
+
+### 小游戏（v1.5 新增）
+
+小游戏走的是另一条链路：`fasthybrid.game.engine.ability.impl.ad.BWARewardAbility`，
+奖励判定在 JS 层，事件 `RewardedVideoAdOnClose` 携带 `isEnded` 字段。
+模块把该字段强制改为 true，于是提前退出也算看完。
 
 ### 不依赖混淆类名
 
