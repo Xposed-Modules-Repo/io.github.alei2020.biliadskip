@@ -136,6 +136,49 @@ onAdDontReward -> reward (...BWARewardHelper$b)
 
 GitHub：[@alei2020](https://github.com/alei2020)
 
+
+## 反馈问题
+
+遇到问题请到 **Issues** 反馈（两种入口都可以）：
+
+- 展示页：https://github.com/alei2020/BiliAdSkip/issues/new/choose
+- 模块仓库：https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/issues/new/choose
+
+提交时请附上：
+
+| 信息 | 怎么获取 |
+|---|---|
+| B站 版本号 | B站 → 我的 → 设置 → 关于 |
+| 模块版本 | LSPosed 模块列表里显示 |
+| 系统/root 环境 | Android 版本 + Magisk/KernelSU + LSPosed 版本 |
+| 具体现象 | 点了什么、出现什么、期望是什么 |
+| 模块日志 | 见下方获取方法 |
+
+### 获取日志
+
+**电脑（推荐）**
+
+```bash
+adb shell su -c 'cat /data/data/tv.danmaku.bili/files/bili_unlockad.log'
+```
+
+**手机**
+
+用 MT 管理器等支持 root 的文件管理器，打开：
+
+```
+/data/data/tv.danmaku.bili/files/bili_unlockad.log
+```
+
+把最后 50 行贴进 issue 就行，日志里没有隐私信息。
+
+### 提交前自查
+
+1. 模块在 LSPosed 里已启用
+2. 作用域**只勾了**「哔哩哔哩」（勾多了没意义）
+3. 改完作用域或换模块版本后**重启过手机**
+4. 日志里有 `inject into tv.danmaku.bili`（说明注入成功）
+
 ## 免责声明
 
 - 仅供学习交流，请在 24 小时内删除
