@@ -1,12 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.alei2020.biliadskip"
-    android:versionCode="6"
-    android:versionName="1.5">
+    android:versionCode="14"
+    android:versionName="1.9.3">
+    <queries>
+        <package android:name="tv.danmaku.bili" />
+    </queries>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:hasCode="true">
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription" android:value="跳过B站激励广告并触发发奖回调" />
         <meta-data android:name="xposedminversion" android:value="93" />
+        <activity android:name="com.bili.unlockad.SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="com.bili.unlockad.FeedbackActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+        <provider android:name="com.bili.unlockad.ConfigProvider"
+            android:authorities="io.github.alei2020.biliadskip.config"
+            android:exported="true" />
     </application>
 </manifest>

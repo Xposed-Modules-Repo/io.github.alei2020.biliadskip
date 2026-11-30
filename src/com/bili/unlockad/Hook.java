@@ -422,7 +422,55 @@ public class Hook implements IXposedHookLoadPackage {
 
     // ---------------- 配置与日志 ----------------
 
+    /** 从模块的 ContentProvider 读取配置（无需 root，B站 进程直接查） */
+    private static String readConfFromProvider() {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            java.lang.reflect.Method cur = at.getDeclaredMethod("currentApplication");
+            cur.setAccessible(true);
+            Object app = cur.invoke(null);
+            if (!(app instanceof Context)) return null;
+            android.net.Uri uri = android.net.Uri.parse(
+                    "content://io.github.alei2020.biliadskip.config/conf");
+            android.database.Cursor c = ((Context) app).getContentResolver()
+                    .query(uri, null, null, null, null);
+            if (c == null) return null;
+            String text = null;
+            if (c.moveToFirst()) text = c.getString(0);
+            c.close();
+            return text;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void parseConf(String content) {
+        if (content == null) return;
+        for (String line : content.split("\n")) {
+            line = line.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String k = line.substring(0, eq).trim();
+            String v = line.substring(eq + 1).trim();
+            boolean on = v.equals("1") || v.equalsIgnoreCase("true");
+            if (k.equals("auto_reward")) autoReward = on;
+            else if (k.equals("auto_close")) autoClose = on;
+            else if (k.equals("log_file")) logFile = on;
+            else if (k.equals("splash_skip")) splashSkip = on;
+            else if (k.equals("delay_ms")) {
+                try { delayMs = Integer.parseInt(v); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
     private static void loadConfig() {
+        String fromProvider = readConfFromProvider();
+        if (fromProvider != null && !fromProvider.trim().isEmpty()) {
+            parseConf(fromProvider);
+            log("config from provider: " + fromProvider.replace("\n", " | "));
+            return;
+        }
         File f = new File(CONF);
         if (!f.exists()) return;
         BufferedReader r = null;

@@ -8,7 +8,7 @@ param(
     [string]$KeyAlias = 'biliunlock'
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 $root = $PSScriptRoot
 
 # ---- locate Android SDK ----
@@ -55,10 +55,11 @@ foreach ($d in 'stubs','classes','dex') { New-Item -ItemType Directory -Force -P
 
 # ---- compile ----
 $stubSrc = Get-ChildItem "$root\stubs" -Recurse -Filter *.java | ForEach-Object { $_.FullName }
-& $javac -source 8 -target 8 -nowarn -bootclasspath $androidJar -d "$out\stubs" $stubSrc
+& $javac -source 8 -target 8 -nowarn -bootclasspath $androidJar -d "$out\stubs" $stubSrc 2>$null
 if ($LASTEXITCODE -ne 0) { throw 'stub compile failed' }
 
-& $javac -source 8 -target 8 -nowarn -bootclasspath $androidJar -classpath "$out\stubs" -d "$out\classes" "$root\src\com\bili\unlockad\Hook.java"
+$hookSrc = Get-ChildItem "$root\src" -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+& $javac -source 8 -target 8 -nowarn -bootclasspath $androidJar -classpath "$out\stubs" -d "$out\classes" $hookSrc 2>$null
 if ($LASTEXITCODE -ne 0) { throw 'Hook.java compile failed' }
 
 & $jarExe cf "$out\own.jar" -C "$out\classes" com
@@ -105,7 +106,7 @@ if ($LASTEXITCODE -ne 0) { throw 'inject failed' }
 & $zipalign -f -p 4 "$out\base.apk" "$out\aligned.apk"
 if (-not (Test-Path "$out\aligned.apk")) { throw 'zipalign failed' }
 
-$apkName = 'BiliAdSkip-v1.5.apk'
+$apkName = 'BiliAdSkip-v1.9.3.apk'
 
 # ---- sign ----
 if ($KeystorePath -and (Test-Path $KeystorePath)) {

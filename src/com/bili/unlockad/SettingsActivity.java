@@ -1,0 +1,480 @@
+package com.bili.unlockad;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+
+/**
+ * 设置界面（v1.9 重绘）
+ * 设计参考 TenNet：浅灰底 + 大圆角卡片 + 状态卡 + 统计卡 + 底部胶囊导航
+ */
+public class SettingsActivity extends Activity {
+
+    private static final String CONF = "/data/local/tmp/bili_unlockad.conf";
+    private static final int BG = 0xFFF2F2F7;
+    private static final int CARD = 0xFFFFFFFF;
+    private static final int TEXT = 0xFF1C1C1E;
+    private static final int SUB = 0xFF8E8E93;
+    private static final int ACCENT = 0xFFFB7299;
+    private static final int OK = 0xFF34C759;
+    private static final int BAD = 0xFFFF3B30;
+
+    private Switch swSplash, swAggressive, swAutoClose, swLog;
+    private SeekBar sbDelay;
+    private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon;
+    private TextView tvStatScene, tvStatHit;
+    private FrameLayout statusCard;
+    private boolean rootOk = false;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+
+        ScrollView sc = new ScrollView(this);
+        sc.setBackgroundColor(BG);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(16);
+        root.setPadding(p, dp(12), p, dp(210));
+        sc.addView(root);
+        sc.setClipToPadding(false);
+
+        // ---------- 标题 ----------
+        TextView title = new TextView(this);
+        title.setText("B站跳广告奖励");
+        title.setTextSize(22);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(TEXT);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(8), 0, dp(14));
+        root.addView(title);
+
+        // ---------- 状态卡 ----------
+        statusCard = new FrameLayout(this);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.bottomMargin = dp(12);
+        statusCard.setLayoutParams(cardLp);
+        statusCard.setBackground(roundRect(0xFFFFE5E5, dp(22)));
+
+        LinearLayout statusInner = new LinearLayout(this);
+        statusInner.setOrientation(LinearLayout.VERTICAL);
+        statusInner.setPadding(dp(18), dp(18), dp(90), dp(18));
+
+        tvStatusTitle = new TextView(this);
+        tvStatusTitle.setTextSize(20);
+        tvStatusTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvStatusTitle.setTextColor(TEXT);
+        statusInner.addView(tvStatusTitle);
+
+        tvStatusDesc = new TextView(this);
+        tvStatusDesc.setTextSize(13);
+        tvStatusDesc.setTextColor(0xFF6B6B70);
+        tvStatusDesc.setPadding(0, dp(6), 0, 0);
+        statusInner.addView(tvStatusDesc);
+
+        statusCard.addView(statusInner);
+
+        tvStatusIcon = new TextView(this);
+        tvStatusIcon.setTextSize(30);
+        tvStatusIcon.setTypeface(Typeface.DEFAULT_BOLD);
+        tvStatusIcon.setTextColor(Color.WHITE);
+        tvStatusIcon.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(56), dp(56));
+        iconLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        iconLp.rightMargin = dp(16);
+        tvStatusIcon.setLayoutParams(iconLp);
+        tvStatusIcon.setBackground(circle(BAD));
+        statusCard.addView(tvStatusIcon);
+
+        root.addView(statusCard);
+
+        // ---------- 统计卡 ----------
+        LinearLayout stats = new LinearLayout(this);
+        stats.setOrientation(LinearLayout.HORIZONTAL);
+        stats.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(stats);
+
+        stats.addView(statCard("支持场景", "3", dp(6)));
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(dp(12), 1));
+        stats.addView(spacer);
+        stats.addView(statCard("拦截次数", "—", 0));
+
+        // ---------- 设置卡 ----------
+        LinearLayout settingCard = card(root, dp(12));
+
+        TextView setTitle = sectionTitle("功能开关");
+        settingCard.addView(setTitle);
+
+        swSplash = addSwitchRow(settingCard, "跳过开屏广告", "从图标点开直接进主页", true);
+        swAggressive = addSwitchRow(settingCard, "激进模式", "连广告都不用点，自动发奖", false);
+        swAutoClose = addSwitchRow(settingCard, "自动关闭广告页", "仅在激进模式生效", false);
+        swLog = addSwitchRow(settingCard, "记录日志", "反馈问题时需要", true);
+
+        swAggressive.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) {
+                swAutoClose.setEnabled(checked);
+                setAlpha(swAutoClose, checked ? 1f : 0.4f);
+                if (!checked) swAutoClose.setChecked(false);
+            }
+        });
+
+        TextView delayTitle = new TextView(this);
+        delayTitle.setText("发奖延迟");
+        delayTitle.setTextSize(15);
+        delayTitle.setTextColor(TEXT);
+        delayTitle.setPadding(0, dp(14), 0, dp(2));
+        settingCard.addView(delayTitle);
+
+        tvDelay = new TextView(this);
+        tvDelay.setTextSize(12);
+        tvDelay.setTextColor(SUB);
+        settingCard.addView(tvDelay);
+
+        sbDelay = new SeekBar(this);
+        sbDelay.setMax(16);
+        sbDelay.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int prog, boolean fromUser) {
+                tvDelay.setText("当前 " + (prog * 100) + " ms");
+            }
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        settingCard.addView(sbDelay);
+
+        // ---------- 操作卡 ----------
+        LinearLayout actionCard = card(root, dp(6));
+        actionCard.addView(actionRow("导出日志 / 反馈问题", new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, FeedbackActivity.class));
+            }
+        }));
+        actionCard.addView(divider());
+        actionCard.addView(actionRow("使用说明", new View.OnClickListener() {
+            public void onClick(View v) { showHelp(); }
+        }));
+
+        // ---------- 底部导航 ----------
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER);
+        nav.setBackground(roundRect(0xF2FFFFFF, dp(28)));
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        navLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        navLp.bottomMargin = dp(20);
+        nav.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        nav.addView(navButton("保存", true, new View.OnClickListener() {
+            public void onClick(View v) { saveConf(); }
+        }));
+        nav.addView(navButton("重载", false, new View.OnClickListener() {
+            public void onClick(View v) { loadConf(); }
+        }));
+        nav.addView(navButton("关于", false, new View.OnClickListener() {
+            public void onClick(View v) { showHelp(); }
+        }));
+
+        FrameLayout wrapper = new FrameLayout(this);
+        wrapper.addView(sc);
+        wrapper.addView(nav, navLp);
+        setContentView(wrapper);
+
+        loadConf();
+    }
+
+    // ---------------- UI 小工具 ----------------
+
+    private LinearLayout card(LinearLayout parent, int topMargin) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(roundRect(CARD, dp(22)));
+        c.setPadding(dp(18), dp(16), dp(18), dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = topMargin;
+        c.setLayoutParams(lp);
+        parent.addView(c);
+        return c;
+    }
+
+    private LinearLayout statCard(String label, String value, int leftMargin) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(roundRect(CARD, dp(22)));
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = leftMargin;
+        c.setLayoutParams(lp);
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(13);
+        l.setTextColor(SUB);
+        c.addView(l);
+
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextSize(26);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTextColor(TEXT);
+        v.setPadding(0, dp(4), 0, 0);
+        c.addView(v);
+        if (label.startsWith("拦截")) tvStatHit = v;
+        if (label.startsWith("支持")) tvStatScene = v;
+        return c;
+    }
+
+    private TextView sectionTitle(String t) {
+        TextView tv = new TextView(this);
+        tv.setText(t);
+        tv.setTextSize(14);
+        tv.setTextColor(SUB);
+        tv.setPadding(0, 0, 0, dp(6));
+        return tv;
+    }
+
+    private Switch addSwitchRow(LinearLayout parent, String title, String desc) {
+        return addSwitchRow(parent, title, desc, true);
+    }
+
+    private Switch addSwitchRow(LinearLayout parent, String title, String desc, boolean defOn) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        col.setLayoutParams(colLp);
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTextColor(TEXT);
+        col.addView(t);
+
+        TextView d = new TextView(this);
+        d.setText(desc);
+        d.setTextSize(12);
+        d.setTextColor(SUB);
+        d.setPadding(0, dp(2), 0, 0);
+        col.addView(d);
+
+        row.addView(col);
+
+        Switch sw = new Switch(this);
+        sw.setChecked(defOn);
+        row.addView(sw);
+
+        parent.addView(row);
+        parent.addView(divider());
+        return sw;
+    }
+
+    private TextView actionRow(String text, View.OnClickListener l) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(16);
+        tv.setTextColor(TEXT);
+        tv.setPadding(0, dp(16), 0, dp(16));
+        tv.setOnClickListener(l);
+        return tv;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(0x11000000);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private TextView navButton(String text, boolean primary, View.OnClickListener l) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(14);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextColor(primary ? Color.WHITE : TEXT);
+        tv.setBackground(roundRect(primary ? ACCENT : 0x00000000, dp(20)));
+        tv.setPadding(dp(20), dp(10), dp(20), dp(10));
+        tv.setOnClickListener(l);
+        return tv;
+    }
+
+    private GradientDrawable roundRect(int color, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radius);
+        return g;
+    }
+
+    private GradientDrawable circle(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        return g;
+    }
+
+    private void setAlpha(View v, float a) { v.setAlpha(a); }
+
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    // ---------------- 逻辑 ----------------
+
+    private void loadConf() {
+        String saved = "";
+        try {
+            saved = getSharedPreferences(ConfigProvider.PREF_FILE, 0)
+                    .getString(ConfigProvider.KEY, "");
+        } catch (Throwable ignored) { }
+
+        if (saved != null && !saved.trim().isEmpty()) {
+            applyConf(saved);
+            setStatus(true, "已生效", "配置已保存 · 模块通过 ContentProvider 读取");
+        } else {
+            setStatus(false, "等待配置", "首次使用请调整开关后点「保存」");
+        }
+        refreshStats();
+    }
+
+    private void refreshStats() {
+        new Thread(new Runnable() {
+            public void run() {
+                int hits = countHits();
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    public void run() {
+                        if (tvStatHit != null) tvStatHit.setText(hits < 0 ? "—" : String.valueOf(hits));
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 统计日志里 hook 命中次数（需 root；失败返回 -1） */
+    private int countHits() {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"su", "-c",
+                    "grep -c -E 'onAdDontReward|isEnded=true|splash cache' /data/data/tv.danmaku.bili/files/bili_unlockad.log"});
+            BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String line = br.readLine();
+            br.close();
+            p.waitFor();
+            return line == null ? -1 : Integer.parseInt(line.trim());
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private void setStatus(boolean ok, String title, String desc) {
+        root_status(ok);
+        tvStatusTitle.setText(title);
+        tvStatusDesc.setText(desc);
+        tvStatusIcon.setText(ok ? "✓" : "!");
+        tvStatusIcon.setBackground(circle(ok ? OK : BAD));
+        statusCard.setBackground(roundRect(ok ? 0xFFE7F8EC : 0xFFFFE5E5, dp(22)));
+    }
+
+    private void root_status(boolean ok) { rootOk = ok; }
+
+    private void applyConf(String content) {
+        boolean splash = !content.contains("splash_skip=0");
+        boolean agg = content.contains("auto_reward=1");
+        boolean close = content.contains("auto_close=1");
+        boolean logOn = !content.contains("log_file=0");
+        int delay = 400;
+        for (String line : content.split("\n")) {
+            if (line.startsWith("delay_ms=")) {
+                try { delay = Integer.parseInt(line.substring(9).trim()); }
+                catch (Throwable ignored) { }
+            }
+        }
+        swSplash.setChecked(splash);
+        setAlpha(swAutoClose, agg ? 1f : 0.4f);
+        swAggressive.setChecked(agg);
+        swAutoClose.setChecked(close);
+        swAutoClose.setEnabled(agg);
+        setAlpha(swAutoClose, agg ? 1f : 0.4f);
+        swLog.setChecked(logOn);
+        sbDelay.setProgress(Math.max(0, Math.min(16, delay / 100)));
+        tvDelay.setText("当前 " + delay + " ms");
+    }
+
+    private String buildConf() {
+        return "# B站跳广告奖励 配置（由设置界面生成）\n"
+                + "splash_skip=" + (swSplash.isChecked() ? "1" : "0") + "\n"
+                + "auto_reward=" + (swAggressive.isChecked() ? "1" : "0") + "\n"
+                + "auto_close=" + (swAutoClose.isChecked() ? "1" : "0") + "\n"
+                + "delay_ms=" + (sbDelay.getProgress() * 100) + "\n"
+                + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
+    }
+
+    private void saveConf() {
+        final String text = buildConf();
+        try {
+            getSharedPreferences(ConfigProvider.PREF_FILE, 0).edit()
+                    .putString(ConfigProvider.KEY, text).apply();
+        } catch (Throwable ignored) { }
+
+        // 顺便尝试写入 /data/local/tmp（有 root 时生效，没有也不影响）
+        try {
+            File f = new File(getCacheDir(), "bili_unlockad.conf");
+            FileOutputStream fo = new FileOutputStream(f);
+            fo.write(text.getBytes("UTF-8"));
+            fo.close();
+            Runtime.getRuntime().exec(new String[]{"su", "-c",
+                    "cp " + f.getAbsolutePath() + " " + CONF + " && chmod 644 " + CONF});
+        } catch (Throwable ignored) { }
+
+        setStatus(true, "已保存", "强制停止 B站 再打开即可生效");
+        toast("已保存");
+        refreshStats();
+    }
+
+    private void showHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle("使用说明")
+                .setMessage("1. 安装后在 LSPosed 里启用本模块\n"
+                        + "2. 作用域只勾选「哔哩哔哩」\n"
+                        + "3. 重启手机（或软重启 zygote）\n"
+                        + "4. 之后改配置只需强停 B站 重开\n\n"
+                        + "支持场景：开屏广告 / 小说短剧 / 小游戏\n\n"
+                        + "作者：玩了个机儿（酷安同名）\n"
+                        + "GitHub：github.com/alei2020/BiliAdSkip")
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+}
