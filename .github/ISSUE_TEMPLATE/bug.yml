@@ -1,0 +1,84 @@
+name: BUG 反馈
+description: 广告没跳过 / 奖励没到账 / 模块崩溃
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量填完整，信息越全处理越快。
+        **提交前请先确认**：模块已在 LSPosed 中启用、作用域只勾了「哔哩哔哩」、并且重启过手机。
+
+  - type: input
+    id: bili_version
+    attributes:
+      label: B站 版本号
+      description: B站 → 我的 → 设置 → 关于（形如 9.21.0）
+      placeholder: "9.21.0"
+    validations:
+      required: true
+
+  - type: input
+    id: module_version
+    attributes:
+      label: 模块版本
+      description: LSPosed 模块列表里显示的版本
+      placeholder: "1.5"
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 系统与 ROOT 环境
+      description: Android 版本 + root 方案（Magisk / KernelSU / APatch）+ LSPosed 版本
+      placeholder: "Android 17 / KernelSU / LSPosed 2.2.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scene
+    attributes:
+      label: 出问题的场景
+      options:
+        - 开屏广告（还是会出现）
+        - 小程序激励广告（小说/短剧）
+        - 小游戏激励广告
+        - 其他场景
+        - 模块导致 B站 异常（闪退/卡顿/功能异常）
+    validations:
+      required: true
+
+  - type: textarea
+    id: desc
+    attributes:
+      label: 具体现象
+      description: 什么时候点、点了之后发生什么、期望是什么
+      placeholder: |
+        例：B站 9.21.0，进小游戏点「看广告得奖励」，广告播完（30秒）后提示"未完成"，没有奖励。
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: 模块日志
+      description: |
+        获取方法（二选一）：
+        1) 电脑：`adb shell su -c 'cat /data/data/tv.danmaku.bili/files/bili_unlockad.log'`
+        2) 手机：用 MT 管理器 / 文件管理器（授予 root）打开
+           `/data/data/tv.danmaku.bili/files/bili_unlockad.log`
+        把最后 50 行贴进来即可。日志里没有隐私信息。
+      render: shell
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认项
+      options:
+        - label: 已重启手机（或软重启 zygote）
+          required: true
+        - label: LSPosed 作用域只勾了「哔哩哔哩」
+          required: true
