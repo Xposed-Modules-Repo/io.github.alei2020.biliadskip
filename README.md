@@ -143,6 +143,7 @@ GitHub：[@alei2020](https://github.com/alei2020)
 
 - 展示页：https://github.com/alei2020/BiliAdSkip/issues/new/choose
 - 模块仓库：https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/issues/new/choose
+- 酷安：搜作者「玩了个机儿」，在动态下留言
 
 提交时请附上：
 

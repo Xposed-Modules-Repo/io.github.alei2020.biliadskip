@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.alei2020.biliadskip"
-    android:versionCode="14"
-    android:versionName="1.9.3">
+    android:versionCode="15"
+    android:versionName="1.9.4">
     <queries>
         <package android:name="tv.danmaku.bili" />
     </queries>

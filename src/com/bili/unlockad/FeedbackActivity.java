@@ -101,6 +101,27 @@ public class FeedbackActivity extends Activity {
         });
         root.addView(btnIssue, lp());
 
+        Button btnCoolapk = new Button(this);
+        btnCoolapk.setText("④ 打开酷安（搜作者：玩了个机儿）");
+        btnCoolapk.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("author", "玩了个机儿"));
+                try {
+                    Intent i = getPackageManager().getLaunchIntentForPackage("com.coolapk.market");
+                    if (i != null) {
+                        startActivity(i);
+                        toast("已复制作者名，酷安里搜一下即可");
+                    } else {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.coolapk.com")));
+                    }
+                } catch (Throwable t) {
+                    toast("无法打开酷安");
+                }
+            }
+        });
+        root.addView(btnCoolapk, lp());
+
         Button btnReload = new Button(this);
         btnReload.setText("重新读取日志");
         btnReload.setOnClickListener(new View.OnClickListener() {
