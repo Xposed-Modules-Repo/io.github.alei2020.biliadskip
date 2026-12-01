@@ -6,6 +6,12 @@
 
 ---
 
+## 界面预览
+
+| 设置页 | 运行日志 |
+| --- | --- |
+| ![设置页](https://raw.githubusercontent.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/main/screenshots/settings.jpg) | ![运行日志](https://raw.githubusercontent.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/main/screenshots/log.jpg) |
+
 ## 功能
 
 | 功能 | 效果 |
