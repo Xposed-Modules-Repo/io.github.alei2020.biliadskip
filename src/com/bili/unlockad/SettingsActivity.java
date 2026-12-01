@@ -233,7 +233,7 @@ public class SettingsActivity extends Activity {
         logHint.setTextSize(11);
         logHint.setTextColor(SUB);
         logHint.setPadding(0, dp(6), 0, 0);
-        logHint.setText("来自 B站 进程的实时日志 · 点「刷新」更新");
+        logHint.setText("来自 B站 进程的实时日志 · 自动刷新（文件有变化才更新）");
         logCard.addView(logHint);
 
         // ---------- 操作卡 ----------
@@ -483,7 +483,7 @@ public class SettingsActivity extends Activity {
             applyConf(saved);
             checkHeartbeat();
         } else {
-            setStatus(false, "等待配置", "首次使用请调整开关后点「保存」");
+            setStatus(false, "等待配置", "拨动任意开关即可自动保存");
         }
         refreshStats();
     }
@@ -639,7 +639,7 @@ public class SettingsActivity extends Activity {
             File f = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_heartbeat.conf");
             if (!f.exists()) {
                 setStatus(false, "还没检测到 B站",
-                        "打开一次 B站 后回来点「刷新」；若打开过 B站 仍是这样，重启手机一次");
+                        "打开一次 B站 即可自动检测；若打开过 B站 仍是这样，重启手机一次");
                 return;
             }
             br = new BufferedReader(new java.io.FileReader(f));
@@ -837,7 +837,7 @@ public class SettingsActivity extends Activity {
                         + "2. 重启手机（或软重启 zygote）\n"
                         + "3. 首次保存会给「所有文件访问权限」，必须允许\n\n"
                         + "【日常使用】\n"
-                        + "· 改设置：点开关自动保存，然后强停 B站 重开\n"
+                        + "· 改设置：拨动开关自动保存，B站 开着时 2 秒内自动生效\n"
                         + "· 换模块版本：必须重启手机一次，否则模块不会生效\n"
                         + "· 状态卡显示「模块未生效」时，按提示重启即可\n\n"
                         + "【支持场景】\n"
