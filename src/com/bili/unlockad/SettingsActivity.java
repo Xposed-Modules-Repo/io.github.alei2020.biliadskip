@@ -224,11 +224,8 @@ public class SettingsActivity extends Activity {
         navLp.bottomMargin = dp(20);
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
 
-        nav.addView(navButton("保存", true, new View.OnClickListener() {
-            public void onClick(View v) { saveConf(); }
-        }));
-        nav.addView(navButton("重载", false, new View.OnClickListener() {
-            public void onClick(View v) { loadConf(); }
+        nav.addView(navButton("刷新", true, new View.OnClickListener() {
+            public void onClick(View v) { reloadUi(); }
         }));
         nav.addView(navButton("关于", false, new View.OnClickListener() {
             public void onClick(View v) { showHelp(); }
@@ -563,6 +560,17 @@ public class SettingsActivity extends Activity {
                 + "auto_close=" + (swAutoClose.isChecked() ? "1" : "0") + "\n"
                 + "delay_ms=" + (sbDelay.getProgress() * 100) + "\n"
                 + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
+    }
+
+    /** 重新读取设备上的配置并刷新界面（配置被外部改动时用） */
+    private void reloadUi() {
+        loadConf();
+        refreshStats();
+        uiHandler.postDelayed(new Runnable() {
+            public void run() {
+                toast("已刷新：配置与拦截统计已重新读取");
+            }
+        }, 300);
     }
 
     /** 开关变化后 400ms 自动保存 */
