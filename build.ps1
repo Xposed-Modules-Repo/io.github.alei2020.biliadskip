@@ -106,7 +106,7 @@ if ($LASTEXITCODE -ne 0) { throw 'inject failed' }
 & $zipalign -f -p 4 "$out\base.apk" "$out\aligned.apk"
 if (-not (Test-Path "$out\aligned.apk")) { throw 'zipalign failed' }
 
-$apkName = 'BiliAdSkip-v4.3.apk'
+$apkName = 'BiliAdSkip-v4.4.apk'
 
 # ---- sign ----
 if ($KeystorePath -and (Test-Path $KeystorePath)) {

@@ -133,6 +133,32 @@ public class Hook implements IXposedHookLoadPackage {
                 hookClassLoader();
                 hookAdActivityLifecycle();
 
+                // 配置实时生效：每 2 秒检查配置文件有没有变
+                new Thread(new Runnable() {
+                    public void run() {
+                        long lastMod = 0;
+                        if (sConfFile != null && sConfFile.exists()) lastMod = sConfFile.lastModified();
+                        for (int i = 0; i < 86400; i++) {
+                            try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                            try {
+                                if (sConfFile == null || !sConfFile.exists()) continue;
+                                long mod = sConfFile.lastModified();
+                                if (mod == lastMod) continue;
+                                lastMod = mod;
+                                boolean prevAgg = autoReward, prevClose = autoClose;
+                                loadConfig();
+                                log("config live-reload: auto_reward=" + autoReward
+                                        + " auto_close=" + autoClose + " delay=" + delayMs);
+                                writeHeartbeat("live");
+                                if (prevAgg != autoReward || prevClose != autoClose) {
+                                    log("mode switched -> " + (autoReward ? "aggressive" : "conservative"));
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                }, "bili-unlockad-cfgwatch").start();
+
                 // 心跳保活：每 5 分钟刷新一次，避免 App 误判"未运行"
                 new Thread(new Runnable() {
                     public void run() {

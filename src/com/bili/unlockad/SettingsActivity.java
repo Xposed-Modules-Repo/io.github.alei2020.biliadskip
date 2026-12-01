@@ -763,7 +763,7 @@ public class SettingsActivity extends Activity {
 
         if (wroteBili) {
             setStatus(true, quiet ? "已自动保存" : "已保存",
-                    "强制停止 B站 再打开即可生效（不用重启手机）");
+                    "已实时生效（B站 开着时 2 秒内自动应用）");
         }
         if (!quiet) toast("已保存");
         refreshStats();
