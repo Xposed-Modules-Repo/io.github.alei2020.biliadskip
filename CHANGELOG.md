@@ -1,5 +1,22 @@
 # 更新日志
 
+## v2.8
+- **修复：激进模式不生效**（小游戏场景）
+  - 原来只 hook 奖励回调的构造器，实例在模块加载前就创建好了，永远不触发
+  - 现在直接拦截 `BWARewardAbility.e()` 的 `showRewardedVideoAd` 调用，
+    立即向 JS 派发 `RewardedVideoAdOnClose{isEnded:true}`，广告不播放、奖励直接到账
+  - 实测日志：`game intercept showRewardedVideoAd` → `game auto reward fired`
+- **修复：拦截次数不显示**
+  - 原来要用 root 读 B站 私有日志，普通用户永远拿不到
+  - 改为模块把计数写到 `/sdcard/Android/media/tv.danmaku.bili/bili_stats.conf`
+  - 应用用「所有文件访问权限」读取，设置页现在显示「开屏 / 激励 / 小游戏」明细
+- **修复：配置读不到**（激进模式看起来没效果的根因之一）
+  - Android 11+ 包可见性限制，B站 进程查不到模块的 ContentProvider
+  - `/sdcard/Android/data/` 对任何应用（含"所有文件访问"）都禁止访问
+  - 改为写 `/sdcard/Android/media/tv.danmaku.bili/bili_unlockad.conf`（不受限制）
+  - App 首次保存会引导授权「所有文件访问权限」
+- 新增：配置延迟重读（模块加载早期拿不到 Context 时，2 秒后自动重读一次）
+
 ## v2.0
 - **全新界面**：卡片式布局（状态卡 / 统计卡 / 开关卡 / 底部胶囊导航）
 - **新增设置页**：跳过开屏、激进模式、自动关广告页、日志开关、发奖延迟，全部可视化

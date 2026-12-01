@@ -35,6 +35,7 @@ public class Hook implements IXposedHookLoadPackage {
     private static final String TARGET = "tv.danmaku.bili";
     private static final String CLS_INFO = "com.bilibili.gripper.api.ad.reward.RewardAdInfo";
     private static final String CLS_LISTENER = "com.bilibili.gripper.api.ad.reward.RewardAdListener";
+    private static final String CLS_REWARD_AD = "com.bilibili.gripper.api.ad.reward.IRewardAd";
     private static final String CLS_SPLASH_MGR = "tv.danmaku.bili.splash.ad.core.SplashManager";
     private static final String CLS_SPLASH_WRAPPER = "tv.danmaku.bili.splash.shell.ColdSplashWrapper";
     private static final String CONF = "/data/local/tmp/bili_unlockad.conf";
@@ -51,9 +52,17 @@ public class Hook implements IXposedHookLoadPackage {
     private static int delayMs = 400;
 
     private static Class<?> sListenerIface;
+    private static Class<?> sRewardAdIface;
     private static ClassLoader sCl;
     private static File sLogFile;
+    private static File sConfFile;
     private static final Set<String> sHooked = new HashSet<String>();
+    /** 已发过奖的实例（哈希），避免同一实例重复发奖 */
+    private static final Set<Integer> sFired = java.util.Collections.synchronizedSet(new HashSet<Integer>());
+    /** 已挂过早触发的 IRewardAd 实现类 */
+    private static final Set<String> sAdHooked = new HashSet<String>();
+    /** 早期日志缓存（Application 还没就绪时写不了文件） */
+    private static final java.util.List<String> sPending = new java.util.ArrayList<String>();
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
@@ -62,7 +71,10 @@ public class Hook implements IXposedHookLoadPackage {
         loadConfig();
         log("inject into " + lp.packageName
                 + " mode=" + (autoReward ? "aggressive" : "conservative")
-                + " splash_skip=" + splashSkip);
+                + " splash_skip=" + splashSkip
+                + " auto_close=" + autoClose
+                + " delay_ms=" + delayMs
+                + " log_file=" + logFile);
 
         // 开屏拦截尽早挂
         if (splashSkip) {
@@ -90,6 +102,18 @@ public class Hook implements IXposedHookLoadPackage {
                 }
                 log("listener interface resolved: " + sListenerIface.getName());
 
+                // 顺手解析 IRewardAd（激进模式要用）
+                for (int i = 0; i < 50 && sRewardAdIface == null; i++) {
+                    try {
+                        sRewardAdIface = XposedHelpers.findClass(CLS_REWARD_AD, sCl);
+                    } catch (Throwable ignored) {
+                    }
+                    if (sRewardAdIface == null) {
+                        try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+                    }
+                }
+                log("rewardAd interface: " + (sRewardAdIface == null ? "not found" : sRewardAdIface.getName()));
+
                 for (String n : KNOWN) {
                     try {
                         Class<?> c = XposedHelpers.findClass(n, sCl);
@@ -98,6 +122,17 @@ public class Hook implements IXposedHookLoadPackage {
                     }
                 }
                 hookClassLoader();
+
+                // 配置在 handleLoadPackage 阶段可能因拿不到 Context 而读失败，
+                // 这里延迟重读一次（外部目录/media 目录），让界面上的开关真正生效
+                for (int round = 0; round < 3; round++) {
+                    try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
+                    autoReward = false; autoClose = false; splashSkip = true; logFile = true; delayMs = 400;
+                    loadConfig();
+                    log("config reload#" + (round + 1) + " -> auto_reward=" + autoReward
+                            + " auto_close=" + autoClose + " delay=" + delayMs);
+                    if (autoReward) break;
+                }
             }
         }, "bili-unlockad").start();
     }
@@ -149,6 +184,7 @@ public class Hook implements IXposedHookLoadPackage {
                         Class<?> rt = returnType(p);
                         if (rt != null && rt.getName().endsWith("SplashOrder")) {
                             log("SplashManager.a -> null（跳过开屏订单）");
+            bump("splash");
                             p.setResult(null);
                         }
                     }
@@ -246,6 +282,7 @@ public class Hook implements IXposedHookLoadPackage {
                             try {
                                 ((org.json.JSONObject) a[2]).put("isEnded", true);
                                 log("game OnClose -> isEnded=true");
+                                bump("game");
                             } catch (Throwable ignored) {
                             }
                         }
@@ -262,8 +299,71 @@ public class Hook implements IXposedHookLoadPackage {
                 }
             });
             log("game hook ok: BWARewardAbility.m");
+            hookGameShow(cls);
         } catch (Throwable t) {
             log("hook game ad failed: " + t);
+        }
+    }
+
+    /**
+     * 小游戏激进模式：拦截 BWARewardAbility.e(context, method, dataJson, ...)，
+     * 命中 showRewardedVideoAd 时直接派发 RewardedVideoAdOnClose{isEnded:true}，
+     * 并返回 null 阻止真正拉起广告。
+     */
+    private static void hookGameShow(final Class<?> cls) {
+        try {
+            XposedBridge.hookAllMethods(cls, "e", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    Object[] a = p.args;
+                    if (a == null || a.length < 3) return;
+                    String method = (a[1] instanceof String) ? (String) a[1] : null;
+                    String data = (a[2] instanceof String) ? (String) a[2] : null;
+                    if (method == null) return;
+                    if (!autoReward) {
+                        if (method.toLowerCase().contains("reward")) log("game call: " + method);
+                        return;
+                    }
+                    if (!"showRewardedVideoAd".equals(method)) return;
+
+                    String id = "";
+                    try {
+                        if (data != null) id = new org.json.JSONObject(data).optString("id", "");
+                    } catch (Throwable ignored) {
+                    }
+                    log("game intercept showRewardedVideoAd id=" + id);
+                    fireGameReward(p.thisObject, id);
+                    p.setResult(null);   // 不真的拉起广告
+                }
+            });
+            log("game show hook ok: BWARewardAbility.e -> showRewardedVideoAd");
+        } catch (Throwable t) {
+            log("game show hook failed: " + t);
+        }
+    }
+
+    /** 主动向 JS 派发"广告已看完"事件 */
+    private static void fireGameReward(Object ability, String id) {
+        if (ability == null) return;
+        try {
+            org.json.JSONObject data = new org.json.JSONObject();
+            data.put("isEnded", true);
+            Method target = null;
+            for (Method mm : ability.getClass().getMethods()) {
+                if (!mm.getName().equals("m") || mm.getParameterTypes().length != 3) continue;
+                target = mm;
+                break;
+            }
+            if (target == null) {
+                log("game auto reward: dispatcher not found");
+                return;
+            }
+            target.setAccessible(true);
+            target.invoke(ability, "RewardedVideoAdOnClose", id == null ? "" : id, data);
+            log("game auto reward fired id=" + id);
+            bump("game");
+        } catch (Throwable t) {
+            log("game auto reward failed: " + t);
         }
     }
 
@@ -274,10 +374,18 @@ public class Hook implements IXposedHookLoadPackage {
                 Object r = p.getResult();
                 if (!(r instanceof Class)) return;
                 Class<?> c = (Class<?>) r;
-                if (sListenerIface == null || sListenerIface.equals(c)) return;
                 try {
                     if (c.isInterface()) return;
-                    if (sListenerIface.isAssignableFrom(c)) hookImpl(c);
+                    // 奖励监听器实现类 → 保守/提前发奖
+                    if (sListenerIface != null && !sListenerIface.equals(c)
+                            && sListenerIface.isAssignableFrom(c)) {
+                        hookImpl(c);
+                    }
+                    // IRewardAd 实现类 → 激进模式在这里拦截 show()
+                    if (sRewardAdIface != null && !sRewardAdIface.equals(c)
+                            && sRewardAdIface.isAssignableFrom(c)) {
+                        hookRewardAd(c);
+                    }
                 } catch (Throwable ignored) {
                 }
             }
@@ -309,6 +417,7 @@ public class Hook implements IXposedHookLoadPackage {
                     int dur = (a != null && a.length >= 1 && a[0] instanceof Integer) ? (Integer) a[0] : 0;
                     int prog = (a != null && a.length >= 2 && a[1] instanceof Integer) ? (Integer) a[1] : 0;
                     log("onAdDontReward -> reward (" + p.thisObject.getClass().getName() + ")");
+                    bump("reward");
                     invoke(p.thisObject, "onAdReward", 3, new Object[]{dur, prog, info});
                     p.setResult(null);
                 }
@@ -317,29 +426,148 @@ public class Hook implements IXposedHookLoadPackage {
             log("hook onAdDontReward failed: " + t);
         }
 
-        if (autoReward) {
+        // ① 构造器兜底（实例在 hook 之后创建时有效）
+        {
             try {
                 XposedBridge.hookAllConstructors(cls, new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(final MethodHookParam p) {
                         final Object inst = p.thisObject;
                         if (inst == null) return;
-                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
-                            public void run() {
-                                invoke(inst, "onAdReward", 3, new Object[]{0, 0, buildInfo()});
-                                log("auto reward fired");
-                            }
-                        }, delayMs);
-                        if (autoClose) {
-                            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
-                                public void run() { closeAdActivities(); }
-                            }, delayMs + 500);
-                        }
+                        log("aggressive: ctor hit " + inst.getClass().getName());
+                        scheduleReward(inst, delayMs, "ctor");
                     }
                 });
             } catch (Throwable t) {
                 log("hook ctor failed: " + t);
             }
+
+            // ② 关键：实例早就创建好时，靠回调首次触发来发奖
+            hookEarlyTrigger(cls);
+        }
+    }
+
+    /**
+     * 给监听器实现类挂"首个回调就发奖"的钩子。
+     * 解决：实例在模块加载前就创建、构造器钩子永远不触发的问题。
+     */
+    private static void hookEarlyTrigger(Class<?> cls) {
+        String[] triggers = {
+                "onAdShow", "onAdShown", "onAdLoaded", "onAdLoadSuccess",
+                "onAdPresent", "onAdPlayStart", "onAdStart", "onAdDisplay",
+        };
+        int hooked = 0;
+        for (String t : triggers) {
+            try {
+                XposedBridge.hookAllMethods(cls, t, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam p) {
+                        Object inst = p.thisObject;
+                        if (inst == null) return;
+                        scheduleReward(inst, 0, "early:" + p.method.getName());
+                    }
+                });
+                hooked++;
+            } catch (Throwable ignored) {
+            }
+        }
+        log("aggressive: early-trigger hooks on " + cls.getSimpleName() + " (" + hooked + " 个回调)");
+    }
+
+    /**
+     * IRewardAd 实现类：拦截 show()，直接把奖发了，并把结果伪造成"已展示"，
+     * 让调用方以为广告播完了。
+     */
+    private static synchronized void hookRewardAd(final Class<?> cls) {
+        String name = cls.getName();
+        if (sAdHooked.contains(name)) return;
+        sAdHooked.add(name);
+        log("discovered IRewardAd impl: " + name);
+
+        XC_MethodHook cb = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam p) {
+                if (!autoReward) return;
+                Object inst = p.thisObject;
+                Object listener = findListener(inst);
+                log("aggressive: show() intercepted -> " + (listener == null ? "no listener" : listener.getClass().getName()));
+                if (listener != null) {
+                    fireReward(listener, "show-intercept");
+                }
+                // 让调用方以为成功展示（不真正播放广告）
+                try {
+                    Class<?> rt = returnType(p);
+                    if (rt == boolean.class || rt == Boolean.class) {
+                        p.setResult(Boolean.TRUE);
+                    } else if (rt == void.class) {
+                        p.setResult(null);
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (autoClose) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                        public void run() { closeAdActivities(); }
+                    }, delayMs + 300);
+                }
+            }
+        };
+
+        int n = 0;
+        for (Method m : cls.getDeclaredMethods()) {
+            String mn = m.getName();
+            if (!mn.equals("show") && !mn.equals("a") && !mn.equals("b")) continue;
+            if (m.getParameterTypes().length > 3) continue;
+            try {
+                XposedBridge.hookMethod(m, cb);
+                n++;
+            } catch (Throwable ignored) {
+            }
+        }
+        log("aggressive: IRewardAd.show hooked (" + n + " 个重载) on " + cls.getSimpleName());
+    }
+
+    /** 从任意对象里找出实现了 RewardAdListener 的字段值 */
+    private static Object findListener(Object holder) {
+        if (holder == null || sListenerIface == null) return null;
+        if (sListenerIface.isInstance(holder)) return holder;
+        Class<?> c = holder.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(holder);
+                    if (v != null && sListenerIface.isInstance(v)) return v;
+                } catch (Throwable ignored) {
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
+
+    /** 延迟发奖（同一实例只发一次） */
+    private static void scheduleReward(final Object inst, int delay, final String why) {
+        if (inst == null || !autoReward) return;
+        final int key = System.identityHashCode(inst);
+        if (sFired.contains(key)) return;
+        sFired.add(key);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            public void run() {
+                fireReward(inst, why);
+            }
+        }, delay);
+    }
+
+    /** 真正触发 onAdReward */
+    private static void fireReward(Object inst, String why) {
+        if (inst == null || !autoReward) return;
+        int key = System.identityHashCode(inst);
+        try {
+            invoke(inst, "onAdReward", 3, new Object[]{30, 100, buildInfo()});
+            log("auto reward fired [" + why + "] " + inst.getClass().getName() + " #" + key);
+            bump("reward");
+        } catch (Throwable t) {
+            log("auto reward failed [" + why + "]: " + t);
         }
     }
 
@@ -440,6 +668,7 @@ public class Hook implements IXposedHookLoadPackage {
             c.close();
             return text;
         } catch (Throwable t) {
+            log("provider read failed: " + t);
             return null;
         }
     }
@@ -464,13 +693,64 @@ public class Hook implements IXposedHookLoadPackage {
         }
     }
 
+    /** 读 B站 自己的外部目录（/sdcard/Android/data/tv.danmaku.bili/files/bili_unlockad.conf） */
+    private static String readConfFromExternal() {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Method cur = at.getDeclaredMethod("currentApplication");
+            cur.setAccessible(true);
+            Object app = cur.invoke(null);
+            if (!(app instanceof Context)) return null;
+            Context ctx = (Context) app;
+            java.util.List<File> dirs = new java.util.ArrayList<File>();
+            try {
+                File[] md = ctx.getExternalMediaDirs();
+                if (md != null) for (File d : md) if (d != null) dirs.add(d);
+            } catch (Throwable ignored) {
+            }
+            dirs.add(new File("/storage/emulated/0/Android/media/tv.danmaku.bili"));
+            dirs.add(new File("/sdcard/Android/media/tv.danmaku.bili"));
+            File ext = ctx.getExternalFilesDir(null);
+            if (ext != null) dirs.add(ext);
+
+            File f = null;
+            for (File d : dirs) {
+                File cand = new File(d, "bili_unlockad.conf");
+                boolean ok = false;
+                try { ok = cand.exists() && cand.canRead(); } catch (Throwable ignored) { }
+                log("config candidate: " + cand.getAbsolutePath() + " -> " + ok);
+                if (ok && f == null) f = cand;
+            }
+            if (f == null) return null;
+            sConfFile = f;
+            log("config file: " + f.getAbsolutePath());
+            BufferedReader r = new BufferedReader(new FileReader(f));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            r.close();
+            return sb.toString();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static void loadConfig() {
+        // ① B站 外部目录（模块 App 写的，最优先，无需 root）
+        String fromExternal = readConfFromExternal();
+        if (fromExternal != null && !fromExternal.trim().isEmpty()) {
+            parseConf(fromExternal);
+            log("config from external: " + fromExternal.replace("\n", " | "));
+            return;
+        }
+        // ② ContentProvider（受包可见性限制，多数机型会失败）
         String fromProvider = readConfFromProvider();
         if (fromProvider != null && !fromProvider.trim().isEmpty()) {
             parseConf(fromProvider);
             log("config from provider: " + fromProvider.replace("\n", " | "));
             return;
         }
+        log("config: external/provider 均不可用，回退 /data/local/tmp");
         File f = new File(CONF);
         if (!f.exists()) return;
         BufferedReader r = null;
@@ -502,19 +782,85 @@ public class Hook implements IXposedHookLoadPackage {
     private static void log(String msg) {
         XposedBridge.log(TAG + msg);
         if (!logFile) return;
+        String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss").format(new java.util.Date())
+                + "  " + msg + "\n";
         try {
             if (sLogFile == null) {
                 Class<?> at = Class.forName("android.app.ActivityThread");
                 Method cur = at.getDeclaredMethod("currentApplication");
                 cur.setAccessible(true);
                 Object appObj = cur.invoke(null);
-                if (!(appObj instanceof Context)) return;
+                if (!(appObj instanceof Context)) {
+                    // 早期拿不到 Application，先缓存，等能写文件时再补
+                    if (sPending.size() < 200) sPending.add(line);
+                    return;
+                }
                 sLogFile = new File(((Context) appObj).getFilesDir(), "bili_unlockad.log");
+                // 把之前缓存的早期日志补写进去
+                if (!sPending.isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    for (String p : sPending) sb.append(p);
+                    sPending.clear();
+                    FileWriter fw = new FileWriter(sLogFile, true);
+                    fw.write(sb.toString());
+                    fw.close();
+                }
             }
             FileWriter w = new FileWriter(sLogFile, true);
-            w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss").format(new java.util.Date())
-                    + "  " + msg + "\n");
+            w.write(line);
             w.close();
+        } catch (Throwable ignored) {
+            if (sPending.size() < 200) sPending.add(line);
+        }
+    }
+
+    // ---------------- 统计上报（无需 root） ----------------
+
+    private static volatile int cSplash = 0, cReward = 0, cGame = 0;
+    private static long lastPush = 0L;
+
+    private static void bump(String kind) {
+        if ("splash".equals(kind)) cSplash++;
+        else if ("reward".equals(kind)) cReward++;
+        else if ("game".equals(kind)) cGame++;
+        long now = System.currentTimeMillis();
+        if (now - lastPush < 1500) return;
+        lastPush = now;
+        pushStats();
+    }
+
+    /** 把计数写到 B站 media 目录的文件里（模块 App 有"所有文件访问"权限即可读，不需要 root） */
+    private static void pushStats() {
+        try {
+            File dir = (sConfFile != null) ? sConfFile.getParentFile()
+                    : new File("/storage/emulated/0/Android/media/tv.danmaku.bili");
+            File f = new File(dir, "bili_stats.conf");
+            FileWriter w = new FileWriter(f, false);
+            w.write("splash=" + cSplash + "\n");
+            w.write("reward=" + cReward + "\n");
+            w.write("game=" + cGame + "\n");
+            w.write("total=" + (cSplash + cReward + cGame) + "\n");
+            w.close();
+        } catch (Throwable ignored) {
+        }
+        pushStatsToProvider();
+    }
+
+    private static void pushStatsToProvider() {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Method cur = at.getDeclaredMethod("currentApplication");
+            cur.setAccessible(true);
+            Object app = cur.invoke(null);
+            if (!(app instanceof Context)) return;
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put("splash", cSplash);
+            cv.put("reward", cReward);
+            cv.put("game", cGame);
+            cv.put("total", cSplash + cReward + cGame);
+            cv.put("ts", (int) (System.currentTimeMillis() / 1000L));
+            ((Context) app).getContentResolver().insert(
+                    android.net.Uri.parse("content://io.github.alei2020.biliadskip.config/stats"), cv);
         } catch (Throwable ignored) {
         }
     }

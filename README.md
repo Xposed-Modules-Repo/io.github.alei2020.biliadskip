@@ -83,6 +83,17 @@ void onAdReward(int duration, int progress, RewardAdInfo info);                 
 3. LSPosed 里启用模块，**作用域只勾 `哔哩哔哩`（tv.danmaku.bili）**
 4. 重启手机（或软重启 zygote）
 
+## 权限说明（重要）
+
+模块 App 需要 **「所有文件访问权限」**（Android 11+）：
+
+```
+用于把设置写进 /sdcard/Android/media/tv.danmaku.bili/bili_unlockad.conf
+B站 进程读取这份配置，才能让开关真正生效
+```
+
+首次在 App 里点「保存」时，会弹出引导，点「去授权」开启即可。不授权也能用默认配置，但改开关不会生效。
+
 ## 配置
 
 可选配置文件：`/data/local/tmp/bili_unlockad.conf`

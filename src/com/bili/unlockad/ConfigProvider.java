@@ -44,7 +44,20 @@ public class ConfigProvider extends ContentProvider {
 
     @Override
     public Uri insert(Uri uri, ContentValues values) {
-        return null;
+        // B站 进程里的钩子通过 insert 上报拦截统计（无需 root）
+        try {
+            if (values != null) {
+                SharedPreferences.Editor e = getContext()
+                        .getSharedPreferences(PREF_FILE, 0).edit();
+                for (String k : values.keySet()) {
+                    Integer v = values.getAsInteger(k);
+                    if (v != null) e.putInt("stat_" + k, v);
+                }
+                e.apply();
+            }
+        } catch (Throwable ignored) {
+        }
+        return uri;
     }
 
     @Override

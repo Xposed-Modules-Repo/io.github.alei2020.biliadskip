@@ -33,6 +33,9 @@ import java.io.InputStreamReader;
 public class SettingsActivity extends Activity {
 
     private static final String CONF = "/data/local/tmp/bili_unlockad.conf";
+    /** B站 自己的外部目录：模块写入后，B站 进程可直接读取（无需 root） */
+    private static final String BILI_EXT_DIR = "/sdcard/Android/media/tv.danmaku.bili";
+    private static final String BILI_EXT_CONF = BILI_EXT_DIR + "/bili_unlockad.conf";
     private static final int BG = 0xFFF2F2F7;
     private static final int CARD = 0xFFFFFFFF;
     private static final int TEXT = 0xFF1C1C1E;
@@ -44,7 +47,7 @@ public class SettingsActivity extends Activity {
     private Switch swSplash, swAggressive, swAutoClose, swLog;
     private SeekBar sbDelay;
     private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon;
-    private TextView tvStatScene, tvStatHit;
+    private TextView tvStatScene, tvStatHit, tvStatDetail;
     private FrameLayout statusCard;
     private boolean rootOk = false;
 
@@ -125,6 +128,13 @@ public class SettingsActivity extends Activity {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(dp(12), 1));
         stats.addView(spacer);
         stats.addView(statCard("拦截次数", "—", 0));
+
+        tvStatDetail = new TextView(this);
+        tvStatDetail.setTextSize(11);
+        tvStatDetail.setTextColor(SUB);
+        tvStatDetail.setPadding(dp(4), dp(6), 0, 0);
+        tvStatDetail.setText("暂无数据（拦截一次广告后自动统计）");
+        root.addView(tvStatDetail);
 
         // ---------- 设置卡 ----------
         LinearLayout settingCard = card(root, dp(12));
@@ -372,12 +382,60 @@ public class SettingsActivity extends Activity {
     }
 
     private void refreshStats() {
+        // ① 读 B站 media 目录里的统计文件（模块有"所有文件访问"权限即可，不需要 root）
+        int splash = 0, reward = 0, game = 0, total = 0;
+        try {
+            File sf = new File("/sdcard/Android/media/tv.danmaku.bili/bili_stats.conf");
+            if (sf.exists()) {
+                BufferedReader br = new BufferedReader(new java.io.FileReader(sf));
+                String line;
+                while ((line = br.readLine()) != null) {
+                    line = line.trim();
+                    int eq = line.indexOf('=');
+                    if (eq <= 0) continue;
+                    String k = line.substring(0, eq).trim();
+                    int v;
+                    try { v = Integer.parseInt(line.substring(eq + 1).trim()); } catch (Throwable t) { continue; }
+                    if (k.equals("splash")) splash = v;
+                    else if (k.equals("reward")) reward = v;
+                    else if (k.equals("game")) game = v;
+                    else if (k.equals("total")) total = v;
+                }
+                br.close();
+                if (total == 0) total = splash + reward + game;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (total == 0) {
+            try {
+                android.content.SharedPreferences sp = getSharedPreferences(ConfigProvider.PREF_FILE, 0);
+                splash = sp.getInt("stat_splash", splash);
+                reward = sp.getInt("stat_reward", reward);
+                game = sp.getInt("stat_game", game);
+                total = sp.getInt("stat_total", splash + reward + game);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        if (total > 0) {
+            final int t = total, sp2 = splash, rw = reward, gm = game;
+            if (tvStatHit != null) tvStatHit.setText(String.valueOf(t));
+            if (tvStatDetail != null) {
+                tvStatDetail.setText("开屏 " + sp2 + " · 激励 " + rw + " · 小游戏 " + gm);
+            }
+            return;
+        }
+
+        // ② 没有统计时，退回读日志（需要 root）
         new Thread(new Runnable() {
             public void run() {
-                int hits = countHits();
+                final int hits = countHits();
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     public void run() {
-                        if (tvStatHit != null) tvStatHit.setText(hits < 0 ? "—" : String.valueOf(hits));
+                        if (tvStatHit != null) tvStatHit.setText(hits <= 0 ? "—" : String.valueOf(hits));
+                        if (tvStatDetail != null && hits <= 0) {
+                            tvStatDetail.setText("暂无数据（拦截一次广告后自动统计）");
+                        }
                     }
                 });
             }
@@ -449,6 +507,18 @@ public class SettingsActivity extends Activity {
                     .putString(ConfigProvider.KEY, text).apply();
         } catch (Throwable ignored) { }
 
+        // 关键：写进 B站 自己的外部目录（B站 进程能直接读，不需要 root）
+        final boolean wroteBili = writeBiliConf(text);
+        if (!wroteBili) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                public void run() {
+                    setStatus(false, "已保存，但还没生效",
+                            "需要授予「所有文件访问权限」，模块才能把配置交给 B站");
+                    showAllFilesDialog();
+                }
+            });
+        }
+
         // 顺便尝试写入 /data/local/tmp（有 root 时生效，没有也不影响）
         try {
             File f = new File(getCacheDir(), "bili_unlockad.conf");
@@ -459,9 +529,60 @@ public class SettingsActivity extends Activity {
                     "cp " + f.getAbsolutePath() + " " + CONF + " && chmod 644 " + CONF});
         } catch (Throwable ignored) { }
 
-        setStatus(true, "已保存", "强制停止 B站 再打开即可生效");
+        if (wroteBili) {
+            setStatus(true, "已保存", "强制停止 B站 再打开即可生效");
+        }
         toast("已保存");
         refreshStats();
+    }
+
+    /** 直接写进 B站 的外部目录（需要「所有文件访问权限」） */
+    private boolean writeBiliConf(String text) {
+        FileOutputStream fo = null;
+        try {
+            File dir = new File(BILI_EXT_DIR);
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(BILI_EXT_CONF);
+            fo = new FileOutputStream(f);
+            fo.write(text.getBytes("UTF-8"));
+            fo.close();
+            fo = null;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (fo != null) try { fo.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private void showAllFilesDialog() {
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("需要「所有文件访问权限」")
+                    .setMessage("模块要把配置写到 B站 的目录里，B站 才能读到。\n\n"
+                            + "点「去授权」→ 找到本应用 → 打开「允许管理所有文件」→ 回来再点一次保存。\n\n"
+                            + "（这是 Android 11 之后跨应用传配置的唯一免 root 方式）")
+                    .setPositiveButton("去授权", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int w) {
+                            try {
+                                Intent i = new Intent(
+                                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        android.net.Uri.parse("package:" + getPackageName()));
+                                startActivity(i);
+                            } catch (Throwable t) {
+                                try {
+                                    startActivity(new Intent(
+                                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                                } catch (Throwable t2) {
+                                    toast("请到系统设置 → 应用 → 本应用 → 权限 里手动开启");
+                                }
+                            }
+                        }
+                    })
+                    .setNegativeButton("稍后", null)
+                    .show();
+        } catch (Throwable ignored) {
+        }
     }
 
     private void showHelp() {
