@@ -133,6 +133,16 @@ public class Hook implements IXposedHookLoadPackage {
                 hookClassLoader();
                 hookAdActivityLifecycle();
 
+                // 心跳保活：每 5 分钟刷新一次，避免 App 误判"未运行"
+                new Thread(new Runnable() {
+                    public void run() {
+                        for (int i = 0; i < 288; i++) {
+                            try { Thread.sleep(5 * 60 * 1000L); } catch (InterruptedException e) { return; }
+                            writeHeartbeat("keepalive" + i);
+                        }
+                    }
+                }, "bili-unlockad-hb").start();
+
                 // 配置在 handleLoadPackage 阶段可能因拿不到 Context 而读失败，
                 // 这里延迟重读一次（外部目录/media 目录），让界面上的开关真正生效
                 for (int round = 0; round < 3; round++) {

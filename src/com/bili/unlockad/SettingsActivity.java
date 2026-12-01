@@ -627,8 +627,8 @@ public class SettingsActivity extends Activity {
         try {
             File f = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_heartbeat.conf");
             if (!f.exists()) {
-                setStatus(false, "模块未生效",
-                        "没检测到心跳文件 —— 换过模块版本后需要重启手机一次");
+                setStatus(false, "还没检测到 B站",
+                        "打开一次 B站 后回来点「刷新」；若打开过 B站 仍是这样，重启手机一次");
                 return;
             }
             br = new BufferedReader(new java.io.FileReader(f));
@@ -661,8 +661,8 @@ public class SettingsActivity extends Activity {
         if (ageMin <= 5) {
             setStatus(true, "已生效", "模块运行中 · " + modeTxt + " · 更新于 " + when);
         } else {
-            setStatus(false, "模块未运行",
-                    "上次心跳 " + when + " —— B站 可能被强停过，重新打开 B站 即可");
+            setStatus(false, "B站 已关闭 / 模块未运行",
+                    "上次心跳 " + when + " —— 重新打开 B站 即可恢复");
         }
     }
 
