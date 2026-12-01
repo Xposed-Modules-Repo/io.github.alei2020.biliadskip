@@ -48,6 +48,7 @@ public class SettingsActivity extends Activity {
     private SeekBar sbDelay;
     private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon, tvModeHint;
     private TextView tvStatScene, tvStatHit, tvStatDetail;
+    private TextView tvLogBox;
     private FrameLayout statusCard;
     private boolean rootOk = false;
     /** 正在按配置刷新界面时，不要触发自动保存 */
@@ -201,6 +202,30 @@ public class SettingsActivity extends Activity {
         });
         settingCard.addView(sbDelay);
 
+        // ---------- 运行日志卡 ----------
+        LinearLayout logCard = card(root, dp(12));
+        logCard.addView(sectionTitle("运行日志（最近 60 行）"));
+
+        tvLogBox = new TextView(this);
+        tvLogBox.setTextSize(10);
+        tvLogBox.setTextColor(0xFF55555A);
+        tvLogBox.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tvLogBox.setBackground(roundRect(0xFFF7F7FA, dp(12)));
+        tvLogBox.setPadding(dp(10), dp(10), dp(10), dp(10));
+        LogScrollView lsv = new LogScrollView(this);
+        lsv.addView(tvLogBox);
+        LinearLayout.LayoutParams lsvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(200));
+        lsv.setLayoutParams(lsvLp);
+        logCard.addView(lsv);
+
+        TextView logHint = new TextView(this);
+        logHint.setTextSize(11);
+        logHint.setTextColor(SUB);
+        logHint.setPadding(0, dp(6), 0, 0);
+        logHint.setText("来自 B站 进程的实时日志 · 点「刷新」更新");
+        logCard.addView(logHint);
+
         // ---------- 操作卡 ----------
         LinearLayout actionCard = card(root, dp(6));
         actionCard.addView(actionRow("导出日志 / 反馈问题", new View.OnClickListener() {
@@ -238,6 +263,7 @@ public class SettingsActivity extends Activity {
 
         updateModeHint(true);
         loadConf();
+        loadRunLog();
     }
 
     // ---------------- UI 小工具 ----------------
@@ -562,10 +588,47 @@ public class SettingsActivity extends Activity {
                 + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
     }
 
+    /** 读 media 目录里的镜像日志，显示最后 60 行 */
+    private void loadRunLog() {
+        if (tvLogBox == null) return;
+        StringBuilder out = new StringBuilder();
+        BufferedReader br = null;
+        try {
+            File f = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log");
+            if (!f.exists()) {
+                tvLogBox.setText("（暂无日志）\n打开 B站 并触发一次广告后，这里会显示实时记录");
+                return;
+            }
+            java.util.LinkedList<String> tail = new java.util.LinkedList<String>();
+            br = new BufferedReader(new java.io.FileReader(f));
+            String line;
+            while ((line = br.readLine()) != null) {
+                tail.addLast(line);
+                if (tail.size() > 60) tail.removeFirst();
+            }
+            for (String l : tail) out.append(l).append('\n');
+        } catch (Throwable t) {
+            out.append("（读取失败：").append(t).append("）");
+        } finally {
+            if (br != null) try { br.close(); } catch (Throwable ignored) { }
+        }
+        tvLogBox.setText(out.length() == 0 ? "（暂无日志）" : out.toString());
+    }
+
+    /** 可滚动的日志容器 */
+    static class LogScrollView extends android.widget.ScrollView {
+        LogScrollView(android.content.Context c) { super(c); }
+        @Override
+        protected void onMeasure(int w, int h) {
+            super.onMeasure(w, h);
+        }
+    }
+
     /** 重新读取设备上的配置并刷新界面（配置被外部改动时用） */
     private void reloadUi() {
         loadConf();
         refreshStats();
+        loadRunLog();
         uiHandler.postDelayed(new Runnable() {
             public void run() {
                 toast("已刷新：配置与拦截统计已重新读取");

@@ -56,6 +56,7 @@ public class Hook implements IXposedHookLoadPackage {
     private static ClassLoader sCl;
     private static File sLogFile;
     private static File sConfFile;
+    private static File sMirror;
     private static final Set<String> sHooked = new HashSet<String>();
     /** 已发过奖的实例（哈希），避免同一实例重复发奖 */
     private static final Set<Integer> sFired = java.util.Collections.synchronizedSet(new HashSet<Integer>());
@@ -961,6 +962,33 @@ public class Hook implements IXposedHookLoadPackage {
             w.close();
         } catch (Throwable ignored) {
             if (sPending.size() < 200) sPending.add(line);
+        }
+        mirrorLog(line);
+    }
+
+    /** 把日志镜像到 B站 media 目录，模块 App 有"所有文件访问"就能读 */
+    private static void mirrorLog(String line) {
+        try {
+            if (sMirror == null) {
+                File dir = (sConfFile != null) ? sConfFile.getParentFile()
+                        : new File("/storage/emulated/0/Android/media/tv.danmaku.bili");
+                sMirror = new File(dir, "bili_unlockad_run.log");
+            }
+            if (sMirror.length() > 200 * 1024) {
+                // 超 200KB 保留后半段
+                java.io.RandomAccessFile raf = new java.io.RandomAccessFile(sMirror, "rw");
+                long keep = Math.max(0, raf.length() - 100 * 1024);
+                raf.seek(keep);
+                byte[] buf = new byte[(int) (raf.length() - keep)];
+                raf.readFully(buf);
+                raf.setLength(0);
+                raf.write(buf);
+                raf.close();
+            }
+            FileWriter w = new FileWriter(sMirror, true);
+            w.write(line);
+            w.close();
+        } catch (Throwable ignored) {
         }
     }
 
