@@ -70,6 +70,7 @@ public class Hook implements IXposedHookLoadPackage {
         if (!TARGET.equals(lp.packageName)) return;
         sCl = lp.classLoader;
         loadConfig();
+        writeHeartbeat("inject");
         log("inject into " + lp.packageName
                 + " mode=" + (autoReward ? "aggressive" : "conservative")
                 + " splash_skip=" + splashSkip
@@ -138,6 +139,7 @@ public class Hook implements IXposedHookLoadPackage {
                     try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
                     autoReward = false; autoClose = false; splashSkip = true; logFile = true; delayMs = 400;
                     loadConfig();
+                    writeHeartbeat("reload" + (round + 1));
                     log("config reload#" + (round + 1) + " -> auto_reward=" + autoReward
                             + " auto_close=" + autoClose + " delay=" + delayMs);
                     if (autoReward) break;
@@ -964,6 +966,24 @@ public class Hook implements IXposedHookLoadPackage {
             if (sPending.size() < 200) sPending.add(line);
         }
         mirrorLog(line);
+    }
+
+    /** 写心跳文件：让模块 App 能判断"模块有没有真的在跑" */
+    private static void writeHeartbeat(String why) {
+        try {
+            File dir = (sConfFile != null) ? sConfFile.getParentFile()
+                    : new File("/storage/emulated/0/Android/media/tv.danmaku.bili");
+            File f = new File(dir, "bili_unlockad_heartbeat.conf");
+            FileWriter w = new FileWriter(f, false);
+            w.write("ts=" + System.currentTimeMillis() + "\n");
+            w.write("mode=" + (autoReward ? "aggressive" : "conservative") + "\n");
+            w.write("auto_close=" + (autoClose ? 1 : 0) + "\n");
+            w.write("delay=" + delayMs + "\n");
+            w.write("pid=" + android.os.Process.myPid() + "\n");
+            w.write("why=" + why + "\n");
+            w.close();
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 把日志镜像到 B站 media 目录，模块 App 有"所有文件访问"就能读 */

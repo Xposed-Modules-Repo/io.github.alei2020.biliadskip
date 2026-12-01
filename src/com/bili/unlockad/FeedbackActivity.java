@@ -9,6 +9,7 @@ import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import java.io.File;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -168,9 +169,38 @@ public class FeedbackActivity extends Activity {
         }).start();
     }
 
+    /** 模块运行状态（读心跳文件） */
+    private String heartbeatLine() {
+        try {
+            File f = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_heartbeat.conf");
+            if (!f.exists()) return "模块状态: 未生效（无心跳，需重启手机一次）";
+            long ts = 0;
+            String mode = "";
+            BufferedReader br = new BufferedReader(new java.io.FileReader(f));
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("ts=")) {
+                    try { ts = Long.parseLong(line.substring(3).trim()); } catch (Throwable ignored) { }
+                } else if (line.startsWith("mode=")) {
+                    mode = line.substring(5).trim();
+                }
+            }
+            br.close();
+            long min = (System.currentTimeMillis() - ts) / 60000L;
+            String m2 = "aggressive".equals(mode) ? "全自动" : "保守";
+            if (min <= 5) {
+                return "模块状态: 生效中（" + m2 + "，心跳 " + (min <= 0 ? "刚刚" : min + " 分钟前") + "）";
+            }
+            return "模块状态: 未运行（上次心跳 " + min + " 分钟前）";
+        } catch (Throwable t) {
+            return "模块状态: 读取失败";
+        }
+    }
+
     private String buildEnv() {
         StringBuilder sb = new StringBuilder();
         sb.append("模块版本: ").append(appVersion(getPackageName())).append('\n');
+        sb.append(heartbeatLine()).append('\n');
         sb.append("B站版本: ").append(appVersion(BILI_PKG)).append('\n');
         sb.append("Android: ").append(Build.VERSION.RELEASE)
                 .append("  (API ").append(Build.VERSION.SDK_INT).append(")\n");

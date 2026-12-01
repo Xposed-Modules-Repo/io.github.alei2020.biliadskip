@@ -49,6 +49,7 @@ public class SettingsActivity extends Activity {
     private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon, tvModeHint;
     private TextView tvStatScene, tvStatHit, tvStatDetail;
     private TextView tvLogBox;
+    private LogScrollView logScroll;
     private FrameLayout statusCard;
     private boolean rootOk = false;
     /** 正在按配置刷新界面时，不要触发自动保存 */
@@ -69,7 +70,7 @@ public class SettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(16);
-        root.setPadding(p, dp(12), p, dp(210));
+        root.setPadding(p, dp(12), p, dp(260));
         sc.addView(root);
         sc.setClipToPadding(false);
 
@@ -80,8 +81,16 @@ public class SettingsActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(TEXT);
         title.setGravity(Gravity.CENTER);
-        title.setPadding(0, dp(8), 0, dp(14));
+        title.setPadding(0, dp(8), 0, dp(2));
         root.addView(title);
+
+        TextView tvVer = new TextView(this);
+        tvVer.setTextSize(12);
+        tvVer.setTextColor(SUB);
+        tvVer.setGravity(Gravity.CENTER);
+        tvVer.setPadding(0, 0, 0, dp(14));
+        tvVer.setText("v" + appVersionName() + " (" + appVersionCode() + ")");
+        root.addView(tvVer);
 
         // ---------- 状态卡 ----------
         statusCard = new FrameLayout(this);
@@ -214,6 +223,7 @@ public class SettingsActivity extends Activity {
         tvLogBox.setPadding(dp(10), dp(10), dp(10), dp(10));
         LogScrollView lsv = new LogScrollView(this);
         lsv.addView(tvLogBox);
+        logScroll = lsv;
         LinearLayout.LayoutParams lsvLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(200));
         lsv.setLayoutParams(lsvLp);
@@ -263,6 +273,7 @@ public class SettingsActivity extends Activity {
 
         updateModeHint(true);
         loadConf();
+        checkHeartbeat();
         loadRunLog();
     }
 
@@ -406,6 +417,25 @@ public class SettingsActivity extends Activity {
 
     private void setAlpha(View v, float a) { v.setAlpha(a); }
 
+    private String appVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    private int appVersionCode() {
+        try {
+            android.content.pm.PackageInfo pi =
+                    getPackageManager().getPackageInfo(getPackageName(), 0);
+            return (int) (android.os.Build.VERSION.SDK_INT >= 28
+                    ? pi.getLongVersionCode() : pi.versionCode);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
@@ -424,7 +454,7 @@ public class SettingsActivity extends Activity {
                 br.close();
                 if (sb.length() > 0) {
                     applyConf(sb.toString());
-                    setStatus(true, "已生效", "读取的是 B站 正在使用的配置");
+                    checkHeartbeat();
                     refreshStats();
                     return;
                 }
@@ -440,7 +470,7 @@ public class SettingsActivity extends Activity {
 
         if (saved != null && !saved.trim().isEmpty()) {
             applyConf(saved);
-            setStatus(true, "已生效", "配置已保存 · 模块通过 ContentProvider 读取");
+            checkHeartbeat();
         } else {
             setStatus(false, "等待配置", "首次使用请调整开关后点「保存」");
         }
@@ -588,6 +618,54 @@ public class SettingsActivity extends Activity {
                 + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
     }
 
+    /** 读心跳文件，判断模块是否真的在 B站 进程里运行 */
+    private void checkHeartbeat() {
+        long ts = 0;
+        String mode = "";
+        String why = "";
+        BufferedReader br = null;
+        try {
+            File f = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_heartbeat.conf");
+            if (!f.exists()) {
+                setStatus(false, "模块未生效",
+                        "没检测到心跳文件 —— 换过模块版本后需要重启手机一次");
+                return;
+            }
+            br = new BufferedReader(new java.io.FileReader(f));
+            String line;
+            while ((line = br.readLine()) != null) {
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String k = line.substring(0, eq).trim();
+                String v = line.substring(eq + 1).trim();
+                if (k.equals("ts")) {
+                    try { ts = Long.parseLong(v); } catch (Throwable ignored) { }
+                } else if (k.equals("mode")) {
+                    mode = v;
+                } else if (k.equals("why")) {
+                    why = v;
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (br != null) try { br.close(); } catch (Throwable ignored) { }
+        }
+
+        if (ts <= 0) {
+            setStatus(false, "模块未生效", "心跳文件无法解析，请重启手机");
+            return;
+        }
+        long ageMin = (System.currentTimeMillis() - ts) / 60000L;
+        String modeTxt = "aggressive".equals(mode) ? "全自动模式" : "保守模式";
+        String when = ageMin <= 0 ? "刚刚" : (ageMin + " 分钟前");
+        if (ageMin <= 5) {
+            setStatus(true, "已生效", "模块运行中 · " + modeTxt + " · 更新于 " + when);
+        } else {
+            setStatus(false, "模块未运行",
+                    "上次心跳 " + when + " —— B站 可能被强停过，重新打开 B站 即可");
+        }
+    }
+
     /** 读 media 目录里的镜像日志，显示最后 60 行 */
     private void loadRunLog() {
         if (tvLogBox == null) return;
@@ -613,6 +691,12 @@ public class SettingsActivity extends Activity {
             if (br != null) try { br.close(); } catch (Throwable ignored) { }
         }
         tvLogBox.setText(out.length() == 0 ? "（暂无日志）" : out.toString());
+        if (logScroll != null) {
+            final LogScrollView sc = logScroll;
+            sc.post(new Runnable() {
+                public void run() { sc.fullScroll(android.view.View.FOCUS_DOWN); }
+            });
+        }
     }
 
     /** 可滚动的日志容器 */
@@ -627,6 +711,7 @@ public class SettingsActivity extends Activity {
     /** 重新读取设备上的配置并刷新界面（配置被外部改动时用） */
     private void reloadUi() {
         loadConf();
+        checkHeartbeat();
         refreshStats();
         loadRunLog();
         uiHandler.postDelayed(new Runnable() {
@@ -735,12 +820,22 @@ public class SettingsActivity extends Activity {
 
     private void showHelp() {
         new AlertDialog.Builder(this)
-                .setTitle("使用说明")
-                .setMessage("1. 安装后在 LSPosed 里启用本模块\n"
-                        + "2. 作用域只勾选「哔哩哔哩」\n"
-                        + "3. 重启手机（或软重启 zygote）\n"
-                        + "4. 之后改配置只需强停 B站 重开\n\n"
-                        + "支持场景：开屏广告 / 小说短剧 / 小游戏\n\n"
+                .setTitle("使用说明 · v" + appVersionName())
+                .setMessage("【安装】\n"
+                        + "1. LSPosed 里启用本模块，作用域只勾「哔哩哔哩」\n"
+                        + "2. 重启手机（或软重启 zygote）\n"
+                        + "3. 首次保存会给「所有文件访问权限」，必须允许\n\n"
+                        + "【日常使用】\n"
+                        + "· 改设置：点开关自动保存，然后强停 B站 重开\n"
+                        + "· 换模块版本：必须重启手机一次，否则模块不会生效\n"
+                        + "· 状态卡显示「模块未生效」时，按提示重启即可\n\n"
+                        + "【支持场景】\n"
+                        + "· 开屏广告 —— 完全跳过\n"
+                        + "· 小游戏激励 —— 点一下直接发奖\n"
+                        + "· 短剧 / 小说 —— 广告页自动关闭并发奖\n\n"
+                        + "【两种模式】\n"
+                        + "· 全自动（激进）：更省事，可能触发风控\n"
+                        + "· 保守：广告手动退出，也会照常发奖\n\n"
                         + "作者：玩了个机儿（酷安同名）\n"
                         + "GitHub：github.com/alei2020/BiliAdSkip")
                 .setPositiveButton("知道了", null)
