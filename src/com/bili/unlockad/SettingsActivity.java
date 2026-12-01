@@ -44,7 +44,7 @@ public class SettingsActivity extends Activity {
     private static final int OK = 0xFF34C759;
     private static final int BAD = 0xFFFF3B30;
 
-    private Switch swSplash, swAggressive, swAutoClose, swLog;
+    private Switch swSplash, swAggressive, swLog;
     private SeekBar sbDelay;
     private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon, tvModeHint;
     private TextView tvStatScene, tvStatHit, tvStatDetail;
@@ -166,7 +166,7 @@ public class SettingsActivity extends Activity {
         tvModeHint.setPadding(dp(2), dp(4), 0, dp(10));
         settingCard.addView(tvModeHint);
 
-        swAutoClose = addSwitchRow(settingCard, "自动关闭广告页", "短剧/小说的关键：不关就不解锁", true);
+        // 「自动关闭广告页」已并入激进模式，不再单独设置
         swLog = addSwitchRow(settingCard, "记录日志", "反馈问题时需要", true);
 
         // 自动关闭与激进模式解耦：短剧/小说靠它走控制器关闭流程
@@ -179,9 +179,7 @@ public class SettingsActivity extends Activity {
         swSplash.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) { scheduleAutoSave(); }
         });
-        swAutoClose.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) { scheduleAutoSave(); }
-        });
+
         swLog.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) { scheduleAutoSave(); }
         });
@@ -637,12 +635,9 @@ public class SettingsActivity extends Activity {
             }
         }
         swSplash.setChecked(splash);
-        setAlpha(swAutoClose, agg ? 1f : 0.4f);
         swAggressive.setChecked(agg);
         updateModeHint(agg);
-        swAutoClose.setChecked(close);
-        swAutoClose.setEnabled(agg);
-        setAlpha(swAutoClose, agg ? 1f : 0.4f);
+
         swLog.setChecked(logOn);
         sbDelay.setProgress(Math.max(0, Math.min(16, delay / 100)));
         tvDelay.setText("当前 " + delay + " ms");
@@ -652,7 +647,7 @@ public class SettingsActivity extends Activity {
         return "# B站跳广告奖励 配置（由设置界面生成）\n"
                 + "splash_skip=" + (swSplash.isChecked() ? "1" : "0") + "\n"
                 + "auto_reward=" + (swAggressive.isChecked() ? "1" : "0") + "\n"
-                + "auto_close=" + (swAutoClose.isChecked() ? "1" : "0") + "\n"
+                + "auto_close=" + (swAggressive.isChecked() ? "1" : "0") + "\n"
                 + "delay_ms=" + (sbDelay.getProgress() * 100) + "\n"
                 + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
     }

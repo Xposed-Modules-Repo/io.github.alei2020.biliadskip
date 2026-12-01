@@ -475,7 +475,7 @@ public class Hook implements IXposedHookLoadPackage {
                     String n = act.getClass().getName();
                     if (!n.contains("RewardAd") && !n.contains("ad.reward")) return;
                     log("ad activity resumed: " + n);
-                    if (!autoReward || !autoClose) return;
+                    if (!autoReward) return;   // 激进模式即包含自动关闭
                     new android.os.Handler(android.os.Looper.getMainLooper())
                             .postDelayed(new Runnable() {
                                 public void run() { closeViaController(act); }
