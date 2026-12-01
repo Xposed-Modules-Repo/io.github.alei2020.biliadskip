@@ -570,9 +570,8 @@ public class Hook implements IXposedHookLoadPackage {
                     protected void afterHookedMethod(final MethodHookParam p) {
                         final Object inst = p.thisObject;
                         if (inst == null) return;
-                        log("aggressive: ctor hit " + inst.getClass().getName());
-                        scheduleReward(inst, delayMs, "ctor");
-                        // 关闭交给控制器路径（hookAdActivityLifecycle → closeViaController）
+                        // 只记录，不注入：广告还没展示就回 onAdClosed 会让 SDK 取消加载
+                        log("listener created: " + inst.getClass().getName());
                     }
                 });
             } catch (Throwable t) {
