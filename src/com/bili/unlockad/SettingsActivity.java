@@ -143,17 +143,11 @@ public class SettingsActivity extends Activity {
         settingCard.addView(setTitle);
 
         swSplash = addSwitchRow(settingCard, "跳过开屏广告", "从图标点开直接进主页", true);
-        swAggressive = addSwitchRow(settingCard, "激进模式", "连广告都不用点，自动发奖", false);
-        swAutoClose = addSwitchRow(settingCard, "自动关闭广告页", "仅在激进模式生效", false);
+        swAggressive = addSwitchRow(settingCard, "激进模式", "自动发奖（小游戏/短剧/小说）", true);
+        swAutoClose = addSwitchRow(settingCard, "自动关闭广告页", "短剧/小说的关键：不关就不解锁", true);
         swLog = addSwitchRow(settingCard, "记录日志", "反馈问题时需要", true);
 
-        swAggressive.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) {
-                swAutoClose.setEnabled(checked);
-                setAlpha(swAutoClose, checked ? 1f : 0.4f);
-                if (!checked) swAutoClose.setChecked(false);
-            }
-        });
+        // 自动关闭与激进模式解耦：短剧/小说靠它走控制器关闭流程
 
         TextView delayTitle = new TextView(this);
         delayTitle.setText("发奖延迟");
@@ -366,6 +360,25 @@ public class SettingsActivity extends Activity {
     // ---------------- 逻辑 ----------------
 
     private void loadConf() {
+        // 优先读设备上真正生效的配置（media 目录），避免界面显示与实际不一致
+        try {
+            File eff = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad.conf");
+            if (eff.exists() && eff.canRead()) {
+                StringBuilder sb = new StringBuilder();
+                BufferedReader br = new BufferedReader(new java.io.FileReader(eff));
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
+                br.close();
+                if (sb.length() > 0) {
+                    applyConf(sb.toString());
+                    setStatus(true, "已生效", "读取的是 B站 正在使用的配置");
+                    refreshStats();
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
         String saved = "";
         try {
             saved = getSharedPreferences(ConfigProvider.PREF_FILE, 0)
@@ -530,7 +543,7 @@ public class SettingsActivity extends Activity {
         } catch (Throwable ignored) { }
 
         if (wroteBili) {
-            setStatus(true, "已保存", "强制停止 B站 再打开即可生效");
+            setStatus(true, "已保存", "强制停止 B站 再打开即可生效（不用重启手机）");
         }
         toast("已保存");
         refreshStats();
