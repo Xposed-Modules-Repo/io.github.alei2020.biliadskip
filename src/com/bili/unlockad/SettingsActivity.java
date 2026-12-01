@@ -46,7 +46,7 @@ public class SettingsActivity extends Activity {
 
     private Switch swSplash, swAggressive, swAutoClose, swLog;
     private SeekBar sbDelay;
-    private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon;
+    private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon, tvModeHint;
     private TextView tvStatScene, tvStatHit, tvStatDetail;
     private FrameLayout statusCard;
     private boolean rootOk = false;
@@ -143,11 +143,22 @@ public class SettingsActivity extends Activity {
         settingCard.addView(setTitle);
 
         swSplash = addSwitchRow(settingCard, "跳过开屏广告", "从图标点开直接进主页", true);
-        swAggressive = addSwitchRow(settingCard, "激进模式", "自动发奖（小游戏/短剧/小说）", true);
+        swAggressive = addSwitchRow(settingCard, "激进模式", "全自动：广告不播直接发奖（可能被风控）", true);
+        // 动态模式提示
+        tvModeHint = new TextView(this);
+        tvModeHint.setTextSize(12);
+        tvModeHint.setPadding(dp(2), dp(4), 0, dp(10));
+        settingCard.addView(tvModeHint);
+
         swAutoClose = addSwitchRow(settingCard, "自动关闭广告页", "短剧/小说的关键：不关就不解锁", true);
         swLog = addSwitchRow(settingCard, "记录日志", "反馈问题时需要", true);
 
         // 自动关闭与激进模式解耦：短剧/小说靠它走控制器关闭流程
+        swAggressive.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) {
+                updateModeHint(checked);
+            }
+        });
 
         TextView delayTitle = new TextView(this);
         delayTitle.setText("发奖延迟");
@@ -212,6 +223,7 @@ public class SettingsActivity extends Activity {
         wrapper.addView(nav, navLp);
         setContentView(wrapper);
 
+        updateModeHint(true);
         loadConf();
     }
 
@@ -472,6 +484,18 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    /** 根据激进模式开关刷新提示 */
+    private void updateModeHint(boolean aggressive) {
+        if (tvModeHint == null) return;
+        if (aggressive) {
+            tvModeHint.setTextColor(0xFFE07000);
+            tvModeHint.setText("当前：全自动模式 —— 广告不播直接发奖，可能触发 B站 风控");
+        } else {
+            tvModeHint.setTextColor(0xFF34A853);
+            tvModeHint.setText("当前：保守模式 —— 广告需手动退出，退出后照样发奖（更安全）");
+        }
+    }
+
     private void setStatus(boolean ok, String title, String desc) {
         root_status(ok);
         tvStatusTitle.setText(title);
@@ -498,6 +522,7 @@ public class SettingsActivity extends Activity {
         swSplash.setChecked(splash);
         setAlpha(swAutoClose, agg ? 1f : 0.4f);
         swAggressive.setChecked(agg);
+        updateModeHint(agg);
         swAutoClose.setChecked(close);
         swAutoClose.setEnabled(agg);
         setAlpha(swAutoClose, agg ? 1f : 0.4f);
