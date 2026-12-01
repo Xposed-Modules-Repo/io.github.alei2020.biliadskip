@@ -198,8 +198,8 @@ public class SettingsActivity extends Activity {
 
         sbDelay = new SeekBar(this);
         sbDelay.setMax(16);
-        sbDelay.setProgress(4);          // 默认 400ms，与已验证配置一致
-        tvDelay.setText("当前 400 ms");
+        sbDelay.setProgress(20);         // 默认 2000ms：让广告真正展示一会儿，降低被限流概率
+        tvDelay.setText("当前 2000 ms");
         sbDelay.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int prog, boolean fromUser) {
                 tvDelay.setText("当前 " + (prog * 100) + " ms");
@@ -627,7 +627,7 @@ public class SettingsActivity extends Activity {
         boolean agg = content.contains("auto_reward=1");
         boolean close = content.contains("auto_close=1");
         boolean logOn = !content.contains("log_file=0");
-        int delay = 400;
+        int delay = 2000;
         for (String line : content.split("\n")) {
             if (line.startsWith("delay_ms=")) {
                 try { delay = Integer.parseInt(line.substring(9).trim()); }

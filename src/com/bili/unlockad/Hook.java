@@ -49,7 +49,7 @@ public class Hook implements IXposedHookLoadPackage {
     private static boolean autoClose = false;
     private static boolean logFile = true;
     private static boolean splashSkip = true;
-    private static int delayMs = 400;
+    private static int delayMs = 2000;
 
     private static Class<?> sListenerIface;
     private static Class<?> sRewardAdIface;
@@ -62,6 +62,9 @@ public class Hook implements IXposedHookLoadPackage {
     private static final Set<Integer> sFired = java.util.Collections.synchronizedSet(new HashSet<Integer>());
     /** 已挂过早触发的 IRewardAd 实现类 */
     private static final Set<String> sAdHooked = new HashSet<String>();
+    /** 最近一次 onAdDisplayed 的时间（确认广告真的展示了才去关） */
+    private static volatile long sDisplayedAt = 0L;
+    private static volatile int sCloseAttempt = 0;
     /** 早期日志缓存（Application 还没就绪时写不了文件） */
     private static final java.util.List<String> sPending = new java.util.ArrayList<String>();
 
@@ -173,7 +176,7 @@ public class Hook implements IXposedHookLoadPackage {
                 // 这里延迟重读一次（外部目录/media 目录），让界面上的开关真正生效
                 for (int round = 0; round < 3; round++) {
                     try { Thread.sleep(2000); } catch (InterruptedException e) { break; }
-                    autoReward = false; autoClose = false; splashSkip = true; logFile = true; delayMs = 400;
+                    autoReward = false; autoClose = false; splashSkip = true; logFile = true; delayMs = 2000;
                     loadConfig();
                     writeHeartbeat("reload" + (round + 1));
                     log("config reload#" + (round + 1) + " -> auto_reward=" + autoReward
@@ -489,8 +492,25 @@ public class Hook implements IXposedHookLoadPackage {
     }
 
     /** 调广告控制器 close()（正规关闭路径），失败退回 finish() */
-    private static void closeViaController(Object act) {
+    private static void closeViaController(final Object act) {
         try {
+            long since = System.currentTimeMillis() - sDisplayedAt;
+            if (sDisplayedAt == 0L || since > 6000L) {
+                // 广告还没确认展示（或展示记录太旧），先别关，避免 SDK 判定异常导致后续请求失败
+                int attempt = ++sCloseAttempt;
+                if (attempt <= 3) {
+                    log("close postponed (ad not displayed yet), attempt " + attempt);
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(new Runnable() {
+                                public void run() { closeViaController(act); }
+                            }, 1500);
+                } else {
+                    log("close skipped: 广告一直未展示，保持页面让用户手动处理");
+                    sCloseAttempt = 0;
+                }
+                return;
+            }
+            sCloseAttempt = 0;
             Object ctrl = findAdController(act);
             if (ctrl == null) {
                 log("ad controller not found, fallback finish()");
@@ -615,6 +635,20 @@ public class Hook implements IXposedHookLoadPackage {
                 });
             } catch (Throwable t) {
                 log("hook ctor failed: " + t);
+            }
+
+            // ①.5 记录"广告已展示"，用于判断什么时候可以安全关闭
+            for (String dn : new String[]{"onAdDisplayed", "onAdDisplay"}) {
+                try {
+                    XposedBridge.hookAllMethods(cls, dn, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam p) {
+                            sDisplayedAt = System.currentTimeMillis();
+                            log("ad displayed -> 可安全关闭");
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
             }
 
             // ② 关键：实例早就创建好时，靠回调首次触发来发奖
