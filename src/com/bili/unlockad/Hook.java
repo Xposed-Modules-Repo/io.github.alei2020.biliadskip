@@ -82,6 +82,13 @@ public class Hook implements IXposedHookLoadPackage {
             hookSplash(sCl);
         }
         hookGameAd(sCl);
+        try {
+            Class<?> helper = XposedHelpers.findClass(
+                    "com.bilibili.lib.fasthybrid.ability.ui.iaa.BWARewardHelper", sCl);
+            if (helper != null) hookMiniProgramAd(helper);
+        } catch (Throwable t) {
+            log("mini ad hook failed: " + t);
+        }
 
         new Thread(new Runnable() {
             public void run() {
@@ -122,6 +129,7 @@ public class Hook implements IXposedHookLoadPackage {
                     }
                 }
                 hookClassLoader();
+                hookAdActivityLifecycle();
 
                 // 配置在 handleLoadPackage 阶段可能因拿不到 Context 而读失败，
                 // 这里延迟重读一次（外部目录/media 目录），让界面上的开关真正生效
@@ -367,6 +375,134 @@ public class Hook implements IXposedHookLoadPackage {
         }
     }
 
+    /**
+     * 小程序/短剧的激励广告入口：BWARewardHelper.d(activity, ...) 等
+     * 激进模式：拦截调用 → 从参数里找 RewardAdListener 直接发奖 → 自动关闭广告页
+     */
+    private static void hookMiniProgramAd(final Class<?> helper) {
+        String[] names = {"d", "n", "o"};
+        int hooked = 0;
+        for (final Method mth : helper.getDeclaredMethods()) {
+            final String nm = mth.getName();
+            boolean want = false;
+            for (String n : names) if (n.equals(nm)) { want = true; break; }
+            if (!want) continue;
+            try {
+                XposedBridge.hookMethod(mth, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam p) {
+                        int argc = (p.args == null) ? 0 : p.args.length;
+                        log("mini call: " + nm + " argc=" + argc);
+                        if (!autoReward) return;
+                        Object listener = null;
+                        if (p.args != null) {
+                            for (Object o : p.args) {
+                                Object l = findListener(o);
+                                if (l != null) { listener = l; break; }
+                            }
+                        }
+                        if (listener == null) listener = findListener(p.thisObject);
+                        if (listener == null) {
+                            log("mini: listener not found in args");
+                            return;
+                        }
+                        log("mini: reward via " + listener.getClass().getName());
+                        fireReward(listener, "mini");
+                        // 延迟关闭广告页（不立刻 setResult，避免打断调用链）
+                        new android.os.Handler(android.os.Looper.getMainLooper())
+                                .postDelayed(new Runnable() {
+                                    public void run() { closeAdActivities(); }
+                                }, delayMs);
+                    }
+                });
+                hooked++;
+            } catch (Throwable ignored) {
+            }
+        }
+        log("mini ad hooks installed: " + hooked + " 个方法");
+    }
+
+    /**
+     * 监测激励广告页的显示，然后用广告控制器 IRewardAdDisplay.close() 正常关闭它。
+     * 这样 SDK 会走自己的关闭回调 → onAdDontReward → 被我们翻成 onAdReward → 页面解锁。
+     */
+    private static void hookAdActivityLifecycle() {
+        try {
+            XposedHelpers.findAndHookMethod(Activity.class, "onResume", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam p) {
+                    final Object act = p.thisObject;
+                    if (act == null) return;
+                    String n = act.getClass().getName();
+                    if (!n.contains("RewardAd") && !n.contains("ad.reward")) return;
+                    log("ad activity resumed: " + n);
+                    if (!autoReward || !autoClose) return;
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(new Runnable() {
+                                public void run() { closeViaController(act); }
+                            }, delayMs + 600);
+                }
+            });
+            log("ad activity lifecycle hook ok");
+        } catch (Throwable t) {
+            log("ad activity lifecycle hook failed: " + t);
+        }
+    }
+
+    /** 调广告控制器 close()（正规关闭路径），失败退回 finish() */
+    private static void closeViaController(Object act) {
+        try {
+            Object ctrl = findAdController(act);
+            if (ctrl == null) {
+                log("ad controller not found, fallback finish()");
+                if (act instanceof Activity) ((Activity) act).finish();
+                return;
+            }
+            Method m = null;
+            for (String name : new String[]{"close", "closeFromSwipe"}) {
+                try { m = ctrl.getClass().getMethod(name); break; } catch (Throwable ignored) { }
+            }
+            if (m == null) {
+                log("ad controller has no close(), fallback finish()");
+                if (act instanceof Activity) ((Activity) act).finish();
+                return;
+            }
+            m.setAccessible(true);
+            m.invoke(ctrl);
+            log("ad controller " + m.getName() + "() invoked: " + ctrl.getClass().getName());
+        } catch (Throwable t) {
+            log("closeViaController failed: " + t);
+            try { if (act instanceof Activity) ((Activity) act).finish(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 在 Activity 及其父类里找广告控制器（IRewardAdDisplay 实现） */
+    private static Object findAdController(Object act) {
+        Class<?> c = act.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                String tn = f.getType().getName();
+                boolean looksCtrl = tn.contains("IRewardAdDisplay") || tn.contains("RewardAdDisplay")
+                        || tn.contains("reward") || tn.contains("Reward");
+                if (!looksCtrl) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(act);
+                    if (v == null) continue;
+                    log("field candidate: " + f.getName() + ":" + tn + " -> " + v.getClass().getName());
+                    for (Method mm : v.getClass().getMethods()) {
+                        if (mm.getName().equals("close") || mm.getName().equals("closeFromSwipe")) {
+                            return v;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
+
     private static void hookClassLoader() {
         XC_MethodHook cb = new XC_MethodHook() {
             @Override
@@ -436,6 +572,7 @@ public class Hook implements IXposedHookLoadPackage {
                         if (inst == null) return;
                         log("aggressive: ctor hit " + inst.getClass().getName());
                         scheduleReward(inst, delayMs, "ctor");
+                        // 关闭交给控制器路径（hookAdActivityLifecycle → closeViaController）
                     }
                 });
             } catch (Throwable t) {
@@ -563,9 +700,22 @@ public class Hook implements IXposedHookLoadPackage {
         if (inst == null || !autoReward) return;
         int key = System.identityHashCode(inst);
         try {
-            invoke(inst, "onAdReward", 3, new Object[]{30, 100, buildInfo()});
+            Object info = buildInfo();
+            // ① 发奖
+            invoke(inst, "onAdReward", 3, new Object[]{30, 100, info});
             log("auto reward fired [" + why + "] " + inst.getClass().getName() + " #" + key);
             bump("reward");
+            // ② 关闭回调：页面靠 onAdClosed 撤掉"广告加载中"浮层
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                public void run() {
+                    try {
+                        invoke(inst, "onAdClosed", 1, new Object[]{buildInfo()});
+                        log("auto close fired [onAdClosed] " + inst.getClass().getName());
+                    } catch (Throwable t) {
+                        log("onAdClosed failed: " + t);
+                    }
+                }
+            }, 300);
         } catch (Throwable t) {
             log("auto reward failed [" + why + "]: " + t);
         }
@@ -616,7 +766,8 @@ public class Hook implements IXposedHookLoadPackage {
                     Object act = af.get(rec);
                     if (!(act instanceof Activity)) continue;
                     String n = act.getClass().getName();
-                    if (n.contains("RewardAd") || n.contains("Rewarded") || n.contains("reward")) {
+                    if (n.contains("RewardAd") || n.contains("Rewarded") || n.contains("reward")
+                            || n.contains("ad.reward") || n.contains("AdWeb") || n.contains("AdActivity")) {
                         log("finish ad activity: " + n);
                         ((Activity) act).finish();
                     }
