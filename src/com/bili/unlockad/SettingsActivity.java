@@ -185,7 +185,7 @@ public class SettingsActivity extends Activity {
         });
 
         TextView delayTitle = new TextView(this);
-        delayTitle.setText("发奖延迟");
+        delayTitle.setText("发奖延迟（广告展示多久后自动关闭）");
         delayTitle.setTextSize(15);
         delayTitle.setTextColor(TEXT);
         delayTitle.setPadding(0, dp(14), 0, dp(2));
@@ -208,6 +208,16 @@ public class SettingsActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s) { scheduleAutoSave(); }
         });
         settingCard.addView(sbDelay);
+
+        TextView delayHint = new TextView(this);
+        delayHint.setTextSize(11);
+        delayHint.setTextColor(SUB);
+        delayHint.setPadding(0, dp(2), 0, dp(6));
+        delayHint.setText("作用：控制广告展示多久后自动关闭并发奖。\n"
+                + "· 越长（2000~3000ms）→ 越接近真实观看，不容易被广告平台限流，但要多等一会儿\n"
+                + "· 越短（400~800ms）→ 关得越快，但曝光时长不足容易被判无效，导致「广告展示失败」\n"
+                + "· 建议 1500~2500ms");
+        settingCard.addView(delayHint);
 
         // ---------- 运行日志卡 ----------
         LinearLayout logCard = card(root, dp(12));
