@@ -213,7 +213,34 @@ public class SettingsActivity extends Activity {
 
         // ---------- 运行日志卡 ----------
         LinearLayout logCard = card(root, dp(12));
-        logCard.addView(sectionTitle("运行日志（最近 60 行）"));
+        LinearLayout logHead = new LinearLayout(this);
+        logHead.setOrientation(LinearLayout.HORIZONTAL);
+        logHead.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView logTitle = sectionTitle("运行日志（最近 60 行）");
+        logHead.addView(logTitle, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnCopyLog = new TextView(this);
+        btnCopyLog.setText("复制");
+        btnCopyLog.setTextSize(12);
+        btnCopyLog.setTextColor(ACCENT);
+        btnCopyLog.setPadding(dp(10), dp(2), dp(2), dp(8));
+        btnCopyLog.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    String txt = tvLogBox.getText().toString();
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("bili_log", txt));
+                    toast("日志已复制到剪贴板");
+                } catch (Throwable t) {
+                    toast("复制失败");
+                }
+            }
+        });
+        logHead.addView(btnCopyLog);
+        logCard.addView(logHead);
 
         tvLogBox = new TextView(this);
         tvLogBox.setTextSize(10);
@@ -221,6 +248,7 @@ public class SettingsActivity extends Activity {
         tvLogBox.setTypeface(android.graphics.Typeface.MONOSPACE);
         tvLogBox.setBackground(roundRect(0xFFF7F7FA, dp(12)));
         tvLogBox.setPadding(dp(10), dp(10), dp(10), dp(10));
+        tvLogBox.setTextIsSelectable(true);      // 长按可选中复制
         LogScrollView lsv = new LogScrollView(this);
         lsv.addView(tvLogBox);
         logScroll = lsv;
@@ -711,8 +739,23 @@ public class SettingsActivity extends Activity {
     }
 
     /** 可滚动的日志容器 */
+    /** 日志容器：自身可滑动，拖动时不把手势让给外层 ScrollView */
     static class LogScrollView extends android.widget.ScrollView {
-        LogScrollView(android.content.Context c) { super(c); }
+        LogScrollView(android.content.Context c) {
+            super(c);
+            setVerticalScrollBarEnabled(true);
+            setScrollbarFadingEnabled(false);
+        }
+        @Override
+        public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            return super.onInterceptTouchEvent(ev);
+        }
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent ev) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            return super.onTouchEvent(ev);
+        }
         @Override
         protected void onMeasure(int w, int h) {
             super.onMeasure(w, h);
