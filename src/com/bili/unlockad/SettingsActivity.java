@@ -50,6 +50,12 @@ public class SettingsActivity extends Activity {
     private TextView tvStatScene, tvStatHit, tvStatDetail;
     private FrameLayout statusCard;
     private boolean rootOk = false;
+    /** 正在按配置刷新界面时，不要触发自动保存 */
+    private boolean loading = false;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable autoSaveTask = new Runnable() {
+        public void run() { doSave(true); }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -157,7 +163,17 @@ public class SettingsActivity extends Activity {
         swAggressive.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) {
                 updateModeHint(checked);
+                scheduleAutoSave();
             }
+        });
+        swSplash.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) { scheduleAutoSave(); }
+        });
+        swAutoClose.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) { scheduleAutoSave(); }
+        });
+        swLog.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton v, boolean checked) { scheduleAutoSave(); }
         });
 
         TextView delayTitle = new TextView(this);
@@ -181,7 +197,7 @@ public class SettingsActivity extends Activity {
                 tvDelay.setText("当前 " + (prog * 100) + " ms");
             }
             public void onStartTrackingTouch(SeekBar s) { }
-            public void onStopTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { scheduleAutoSave(); }
         });
         settingCard.addView(sbDelay);
 
@@ -508,6 +524,15 @@ public class SettingsActivity extends Activity {
     private void root_status(boolean ok) { rootOk = ok; }
 
     private void applyConf(String content) {
+        loading = true;
+        try {
+            applyConfInner(content);
+        } finally {
+            loading = false;
+        }
+    }
+
+    private void applyConfInner(String content) {
         boolean splash = !content.contains("splash_skip=0");
         boolean agg = content.contains("auto_reward=1");
         boolean close = content.contains("auto_close=1");
@@ -540,7 +565,18 @@ public class SettingsActivity extends Activity {
                 + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
     }
 
+    /** 开关变化后 400ms 自动保存 */
+    private void scheduleAutoSave() {
+        if (loading) return;
+        uiHandler.removeCallbacks(autoSaveTask);
+        uiHandler.postDelayed(autoSaveTask, 400);
+    }
+
     private void saveConf() {
+        doSave(false);
+    }
+
+    private void doSave(final boolean quiet) {
         final String text = buildConf();
         try {
             getSharedPreferences(ConfigProvider.PREF_FILE, 0).edit()
@@ -570,9 +606,10 @@ public class SettingsActivity extends Activity {
         } catch (Throwable ignored) { }
 
         if (wroteBili) {
-            setStatus(true, "已保存", "强制停止 B站 再打开即可生效（不用重启手机）");
+            setStatus(true, quiet ? "已自动保存" : "已保存",
+                    "强制停止 B站 再打开即可生效（不用重启手机）");
         }
-        toast("已保存");
+        if (!quiet) toast("已保存");
         refreshStats();
     }
 
