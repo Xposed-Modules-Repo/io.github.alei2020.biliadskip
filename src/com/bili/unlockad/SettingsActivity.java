@@ -70,7 +70,7 @@ public class SettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(16);
-        root.setPadding(p, dp(12), p, dp(260));
+        root.setPadding(p, dp(12), p, dp(40));
         sc.addView(root);
         sc.setClipToPadding(false);
 
@@ -248,28 +248,8 @@ public class SettingsActivity extends Activity {
             public void onClick(View v) { showHelp(); }
         }));
 
-        // ---------- 底部导航 ----------
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setGravity(Gravity.CENTER);
-        nav.setBackground(roundRect(0xF2FFFFFF, dp(28)));
-        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        navLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        navLp.bottomMargin = dp(20);
-        nav.setPadding(dp(8), dp(6), dp(8), dp(6));
-
-        nav.addView(navButton("刷新", true, new View.OnClickListener() {
-            public void onClick(View v) { reloadUi(); }
-        }));
-        nav.addView(navButton("关于", false, new View.OnClickListener() {
-            public void onClick(View v) { showHelp(); }
-        }));
-
-        FrameLayout wrapper = new FrameLayout(this);
-        wrapper.addView(sc);
-        wrapper.addView(nav, navLp);
-        setContentView(wrapper);
+        // 底部按钮已移除（自动刷新 + 使用说明已覆盖其功能）
+        setContentView(sc);
 
         updateModeHint(true);
         loadConf();
@@ -388,18 +368,6 @@ public class SettingsActivity extends Activity {
         return v;
     }
 
-    private TextView navButton(String text, boolean primary, View.OnClickListener l) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(14);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTextColor(primary ? Color.WHITE : TEXT);
-        tv.setBackground(roundRect(primary ? ACCENT : 0x00000000, dp(20)));
-        tv.setPadding(dp(20), dp(10), dp(20), dp(10));
-        tv.setOnClickListener(l);
-        return tv;
-    }
 
     private GradientDrawable roundRect(int color, int radius) {
         GradientDrawable g = new GradientDrawable();
@@ -441,6 +409,49 @@ public class SettingsActivity extends Activity {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     // ---------------- 逻辑 ----------------
+
+    // ---------------- 自动刷新 ----------------
+    private long lastLogSize = -1, lastLogMod = -1, lastStatsMod = -1;
+    private boolean autoRefreshOn = false;
+
+    private final Runnable autoRefresh = new Runnable() {
+        public void run() {
+            if (!autoRefreshOn) return;
+            try {
+                File log = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log");
+                File stats = new File("/sdcard/Android/media/tv.danmaku.bili/bili_stats.conf");
+                boolean needLog = false, needStats = false;
+                if (log.exists()) {
+                    long sz = log.length(), md = log.lastModified();
+                    if (sz != lastLogSize || md != lastLogMod) {
+                        lastLogSize = sz; lastLogMod = md; needLog = true;
+                    }
+                }
+                if (stats.exists()) {
+                    long md = stats.lastModified();
+                    if (md != lastStatsMod) { lastStatsMod = md; needStats = true; }
+                }
+                if (needLog) { loadRunLog(); }
+                if (needLog || needStats) { refreshStats(); checkHeartbeat(); }
+            } catch (Throwable ignored) {
+            }
+            uiHandler.postDelayed(this, 2000);
+        }
+    };
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        autoRefreshOn = true;
+        uiHandler.postDelayed(autoRefresh, 1500);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        autoRefreshOn = false;
+        uiHandler.removeCallbacks(autoRefresh);
+    }
 
     private void loadConf() {
         // 优先读设备上真正生效的配置（media 目录），避免界面显示与实际不一致
