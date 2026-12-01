@@ -163,6 +163,8 @@ public class SettingsActivity extends Activity {
 
         sbDelay = new SeekBar(this);
         sbDelay.setMax(16);
+        sbDelay.setProgress(4);          // 默认 400ms，与已验证配置一致
+        tvDelay.setText("当前 400 ms");
         sbDelay.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int prog, boolean fromUser) {
                 tvDelay.setText("当前 " + (prog * 100) + " ms");
