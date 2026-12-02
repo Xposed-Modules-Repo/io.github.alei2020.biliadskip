@@ -10,7 +10,7 @@
 
 | 设置页 | 运行日志 |
 | --- | --- |
-| ![设置页](https://raw.githubusercontent.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/main/screenshots/settings.jpg) | ![运行日志](https://raw.githubusercontent.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/main/screenshots/log.jpg) |
+| ![设置页](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/settings.jpg) | ![运行日志](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/log.jpg) |
 
 ## 功能
 
@@ -103,6 +103,19 @@ RewardAdActivityWeb  ← 广告页
 2. **自动发现**：hook `ClassLoader.loadClass`，运行中一旦发现实现了 `RewardAdListener` 的类就立刻 hook
 
 ---
+
+## 下载（国内建议用镜像）
+
+直连 GitHub 在国内经常打不开，任选一条能用的：
+
+| 通道 | 地址 |
+| --- | --- |
+| 直链（官方） | https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk |
+| 镜像 1 | https://ghfast.top/https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk |
+| 镜像 2 | https://gh-proxy.com/https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk |
+| LSPosed 仓库 | 在 LSPosed 管理器里搜「B站跳广告奖励」直接安装（最省事） |
+
+以上链接都指向同一份 APK（约 65 KB），用哪个都行。
 
 ## 安装
 
