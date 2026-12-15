@@ -1,8 +1,10 @@
-# B站跳广告奖励（BiliAdSkip）
+# 跳广告拿奖励（AdSkip）
 
-自动跳过 B站（哔哩哔哩）的**开屏广告**；**激励视频广告**点开即退也能拿到奖励，不用等 30 秒倒计时。
+自动跳过 **B站（哔哩哔哩）** 与 **微信小程序** 的开屏 / 激励视频 / 试玩广告，跳过广告照样拿到激励奖励，不用等倒计时。
 
-适用于 B站 小说 / 短剧等小程序里的「看广告解锁章节」场景。
+适用于 B站 小说 / 短剧等小程序、以及微信小程序里的「看广告解锁 / 领奖励」场景。
+
+> **更名说明**：v2.4 起由「B站跳广告奖励」更名为「跳广告拿奖励」。功能已从 B站 扩展到微信小程序（两个平台、5 类广告场景），原名只提 B站 不再准确；包名 `io.github.alei2020.biliadskip` 与英文标识 AdSkip 不变，可直接覆盖升级。
 
 ---
 
@@ -16,10 +18,13 @@
 
 | 功能 | 效果 |
 |---|---|
-| **开屏广告** | 直接不显示，从图标点开就是主页 |
-| **激励广告** | 点开广告后立即返回，章节照样解锁（小程序 / 短剧 / **小游戏**） |
+| **B站 开屏广告** | 直接不显示，从图标点开就是主页 |
+| **B站 激励广告** | 点开广告后立即返回，章节照样解锁（小程序 / 短剧 / **小游戏**） |
+| **微信小程序 开屏** | 直接跳过 |
+| **微信小程序 激励视频** | 点开 → 手动关闭 → 奖励到账（不用看完视频） |
+| **微信小程序 试玩** | 自动（SDK 注入，点一下就到账） |
 | **自动适配** | 运行时自动发现 B站 的奖励回调实现类，B站 升级一般不用改代码 |
-| **可配置** | 保守 / 激进两种模式，可开关 |
+| **可配置** | B站 支持保守 / 激进两种模式，可开关 |
 
 ## 原理
 
@@ -95,6 +100,27 @@ RewardAdActivityWeb  ← 广告页
 
 因此模块只在**确认广告已展示**（`onAdDisplayed`）之后才关闭，默认延迟 2000ms，可在设置里调整。
 
+### 微信小程序（v2.2 新增）
+
+微信小程序广告走微信**自研**的 mbAd 通道（不是第三方 SDK），奖励判定在 JS 层：
+
+```
+小程序 JS → 微信广告 SDK（WAGameAd.js）
+          → 原生视频播放（native 渲染）
+          → 关闭时原生发 mbAd_MbRewardAd_OnClose 事件
+          → JS 读 data.isEnded 决定是否发奖
+```
+
+模块在 `AppBrandJsBridgeBinding.subscribeHandler`（native→JS 桥）处拦截：
+
+| 场景 | 做法 |
+|---|---|
+| 开屏 | hook `AppBrandAdUI.onCreate` → finish |
+| 激励视频 | 拦截 `mbAd_MbRewardAd_OnClose`，把 `data.isEnded` 强制为 `true` → 没看完也发奖 |
+| 试玩 | 拦截广告 SDK 文本（`ps1.b3.h`），注入自动发奖代码 |
+
+> 微信小程序广告是 native 渲染，无 Java UI 类可 hook，所以视频广告采用「手动关闭 → 强制 isEnded 发奖」的保守方案（不会自动关视频）。
+
 ### 不依赖混淆类名
 
 奖励回调的实现类是混淆的（如 `fhp`、`nc8`、`p860`），升级就会变。模块做了两层：
@@ -113,15 +139,15 @@ RewardAdActivityWeb  ← 广告页
 | 直链（官方） | https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk |
 | 镜像 1 | https://ghfast.top/https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk |
 | 镜像 2 | https://gh-proxy.com/https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk |
-| LSPosed 仓库 | 在 LSPosed 管理器里搜「B站跳广告奖励」直接安装（最省事） |
+| LSPosed 仓库 | 在 LSPosed 管理器里搜「跳广告拿奖励」直接安装（最省事） |
 
 以上链接都指向同一份 APK（约 65 KB），用哪个都行。
 
 ## 安装
 
 1. 手机需已 root 并安装 **LSPosed**
-2. 安装 `BiliUnlockAd-v*.apk`
-3. LSPosed 里启用模块，**作用域只勾 `哔哩哔哩`（tv.danmaku.bili）**
+2. 安装 `BiliAdSkip-v*.apk`
+3. LSPosed 里启用模块，作用域勾 **`哔哩哔哩`（tv.danmaku.bili）** 和 **`微信`（com.tencent.mm）**
 4. 重启手机（或软重启 zygote）
 
 ## 权限说明（重要）
@@ -182,7 +208,8 @@ onAdDontReward -> reward (...BWARewardHelper$b)
 ## 兼容性
 
 - 测试环境：B站 9.21.0（versionCode 9210300）/ Android 17 / LSPosed 2.2.1
-- 理论上适用于 9.x 系列，其他版本未验证
+- 微信 8.0.81（versionCode 3220）/ Android 17（小程序广告在 :appbrand 进程）
+- B站 理论上适用于 9.x 系列，其他版本未验证；微信小程序广告走微信自研 mbAd 通道，理论上各小程序通用
 
 ## 作者
 

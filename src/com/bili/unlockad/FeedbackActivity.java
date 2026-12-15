@@ -45,7 +45,7 @@ public class FeedbackActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle("B站跳广告奖励 · 反馈");
+        setTitle("跳广告拿奖励 · 反馈");
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -79,7 +79,7 @@ public class FeedbackActivity extends Activity {
             public void onClick(View v) {
                 Intent i = new Intent(Intent.ACTION_SEND);
                 i.setType("text/plain");
-                i.putExtra(Intent.EXTRA_SUBJECT, "B站跳广告奖励 反馈");
+                i.putExtra(Intent.EXTRA_SUBJECT, "跳广告拿奖励 反馈");
                 i.putExtra(Intent.EXTRA_TEXT, report);
                 startActivity(Intent.createChooser(i, "分享报告"));
             }

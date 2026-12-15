@@ -76,7 +76,7 @@ public class SettingsActivity extends Activity {
 
         // ---------- 标题 ----------
         TextView title = new TextView(this);
-        title.setText("B站跳广告奖励");
+        title.setText("跳广告拿奖励");
         title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(TEXT);
@@ -139,7 +139,7 @@ public class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(stats);
 
-        stats.addView(statCard("支持场景", "3", dp(6)));
+        stats.addView(statCard("支持场景", "5", dp(6)));
         View spacer = new View(this);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(dp(12), 1));
         stats.addView(spacer);
@@ -269,7 +269,7 @@ public class SettingsActivity extends Activity {
         logHint.setTextSize(11);
         logHint.setTextColor(SUB);
         logHint.setPadding(0, dp(6), 0, 0);
-        logHint.setText("来自 B站 进程的实时日志 · 自动刷新（文件有变化才更新）");
+        logHint.setText("来自 B站 / 微信小程序进程的实时日志 · 自动刷新（文件有变化才更新）");
         logCard.addView(logHint);
 
         // ---------- 操作卡 ----------
@@ -448,6 +448,7 @@ public class SettingsActivity extends Activity {
 
     // ---------------- 自动刷新 ----------------
     private long lastLogSize = -1, lastLogMod = -1, lastStatsMod = -1;
+    private long lastWxLogSize = -1, lastWxLogMod = -1, lastWxStatsMod = -1;
     private boolean autoRefreshOn = false;
 
     private final Runnable autoRefresh = new Runnable() {
@@ -456,6 +457,8 @@ public class SettingsActivity extends Activity {
             try {
                 File log = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log");
                 File stats = new File("/sdcard/Android/media/tv.danmaku.bili/bili_stats.conf");
+                File wxLog = new File("/sdcard/Android/media/com.tencent.mm/bili_unlockad_wx.log");
+                File wxStats = new File("/sdcard/Android/media/com.tencent.mm/bili_wx_stats.conf");
                 boolean needLog = false, needStats = false;
                 if (log.exists()) {
                     long sz = log.length(), md = log.lastModified();
@@ -466,6 +469,16 @@ public class SettingsActivity extends Activity {
                 if (stats.exists()) {
                     long md = stats.lastModified();
                     if (md != lastStatsMod) { lastStatsMod = md; needStats = true; }
+                }
+                if (wxLog.exists()) {
+                    long sz = wxLog.length(), md = wxLog.lastModified();
+                    if (sz != lastWxLogSize || md != lastWxLogMod) {
+                        lastWxLogSize = sz; lastWxLogMod = md; needLog = true;
+                    }
+                }
+                if (wxStats.exists()) {
+                    long md = wxStats.lastModified();
+                    if (md != lastWxStatsMod) { lastWxStatsMod = md; needStats = true; }
                 }
                 if (needLog) { loadRunLog(); }
                 if (needLog || needStats) { refreshStats(); checkHeartbeat(); }
@@ -526,7 +539,7 @@ public class SettingsActivity extends Activity {
 
     private void refreshStats() {
         // ① 读 B站 media 目录里的统计文件（模块有"所有文件访问"权限即可，不需要 root）
-        int splash = 0, reward = 0, game = 0, total = 0;
+        int splash = 0, reward = 0, game = 0, total = 0, wxReward = 0;
         try {
             File sf = new File("/sdcard/Android/media/tv.danmaku.bili/bili_stats.conf");
             if (sf.exists()) {
@@ -549,6 +562,24 @@ public class SettingsActivity extends Activity {
             }
         } catch (Throwable ignored) {
         }
+        // ①.5 微信小程序的激励广告跳过也计入
+        try {
+            File wf = new File("/sdcard/Android/media/com.tencent.mm/bili_wx_stats.conf");
+            if (wf.exists()) {
+                BufferedReader br = new BufferedReader(new java.io.FileReader(wf));
+                String line;
+                while ((line = br.readLine()) != null) {
+                    line = line.trim();
+                    if (line.startsWith("reward=")) {
+                        try { wxReward = Integer.parseInt(line.substring(7).trim()); } catch (Throwable t) { }
+                    }
+                }
+                br.close();
+            }
+        } catch (Throwable ignored) {
+        }
+        total += wxReward;
+        reward += wxReward;
         if (total == 0) {
             try {
                 android.content.SharedPreferences sp = getSharedPreferences(ConfigProvider.PREF_FILE, 0);
@@ -561,10 +592,11 @@ public class SettingsActivity extends Activity {
         }
 
         if (total > 0) {
-            final int t = total, sp2 = splash, rw = reward, gm = game;
+            final int t = total, sp2 = splash, rw = reward, gm = game, wx = wxReward;
             if (tvStatHit != null) tvStatHit.setText(String.valueOf(t));
             if (tvStatDetail != null) {
-                tvStatDetail.setText("开屏 " + sp2 + " · 激励 " + rw + " · 小游戏 " + gm);
+                tvStatDetail.setText("开屏 " + sp2 + " · 激励 " + rw + " · 小游戏 " + gm
+                        + (wx > 0 ? " · 微信 " + wx : ""));
             }
             return;
         }
@@ -662,84 +694,116 @@ public class SettingsActivity extends Activity {
                 + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
     }
 
-    /** 读心跳文件，判断模块是否真的在 B站 进程里运行 */
+    /** 读心跳文件，判断模块是否真的在运行（同时检测 B站 + 微信小程序） */
     private void checkHeartbeat() {
-        long ts = 0;
-        String mode = "";
-        String why = "";
-        BufferedReader br = null;
+        String[] bili = readHeartbeat("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_heartbeat.conf");
+        String[] wx = readHeartbeat("/sdcard/Android/media/com.tencent.mm/bili_unlockad_wx_heartbeat.conf");
+        long biliTs = parseTs(bili);
+        long wxTs = parseTs(wx);
+        long now = System.currentTimeMillis();
+
+        if (biliTs > 0 && (now - biliTs) <= 5 * 60000L) {
+            setStatus(true, "已生效 · B站",
+                    "模块运行中 · " + modeText(bili[1]) + " · 更新于 " + ago(biliTs));
+            return;
+        }
+        if (wxTs > 0 && (now - wxTs) <= 5 * 60000L) {
+            setStatus(true, "已生效 · 微信小程序",
+                    "模块运行中 · " + modeText(wx[1]) + " · 更新于 " + ago(wxTs));
+            return;
+        }
+
+        if (biliTs > 0 || wxTs > 0) {
+            long latest = Math.max(biliTs, wxTs);
+            setStatus(false, "模块未运行",
+                    "上次心跳 " + ago(latest) + " —— 重新打开 B站 / 微信小程序 即可恢复");
+        } else {
+            setStatus(false, "还没检测到运行",
+                    "打开一次 B站 或微信小程序 即可自动检测；若都打开过仍是这样，重启手机一次");
+        }
+    }
+
+    private String[] readHeartbeat(String path) {
         try {
-            File f = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_heartbeat.conf");
-            if (!f.exists()) {
-                setStatus(false, "还没检测到 B站",
-                        "打开一次 B站 即可自动检测；若打开过 B站 仍是这样，重启手机一次");
-                return;
-            }
-            br = new BufferedReader(new java.io.FileReader(f));
+            File f = new File(path);
+            if (!f.exists()) return new String[]{null, null};
+            String ts = null, mode = "";
+            BufferedReader br = new BufferedReader(new java.io.FileReader(f));
             String line;
             while ((line = br.readLine()) != null) {
                 int eq = line.indexOf('=');
                 if (eq <= 0) continue;
                 String k = line.substring(0, eq).trim();
                 String v = line.substring(eq + 1).trim();
-                if (k.equals("ts")) {
-                    try { ts = Long.parseLong(v); } catch (Throwable ignored) { }
-                } else if (k.equals("mode")) {
-                    mode = v;
-                } else if (k.equals("why")) {
-                    why = v;
-                }
+                if (k.equals("ts")) ts = v;
+                else if (k.equals("mode")) mode = v;
             }
-        } catch (Throwable ignored) {
-        } finally {
-            if (br != null) try { br.close(); } catch (Throwable ignored) { }
-        }
-
-        if (ts <= 0) {
-            setStatus(false, "模块未生效", "心跳文件无法解析，请重启手机");
-            return;
-        }
-        long ageMin = (System.currentTimeMillis() - ts) / 60000L;
-        String modeTxt = "aggressive".equals(mode) ? "全自动模式" : "保守模式";
-        String when = ageMin <= 0 ? "刚刚" : (ageMin + " 分钟前");
-        if (ageMin <= 5) {
-            setStatus(true, "已生效", "模块运行中 · " + modeTxt + " · 更新于 " + when);
-        } else {
-            setStatus(false, "B站 已关闭 / 模块未运行",
-                    "上次心跳 " + when + " —— 重新打开 B站 即可恢复");
+            br.close();
+            return new String[]{ts, mode};
+        } catch (Throwable t) {
+            return new String[]{null, null};
         }
     }
 
-    /** 读 media 目录里的镜像日志，显示最后 60 行 */
+    private long parseTs(String[] hb) {
+        try {
+            return (hb != null && hb[0] != null) ? Long.parseLong(hb[0]) : 0L;
+        } catch (Throwable t) {
+            return 0L;
+        }
+    }
+
+    private String modeText(String mode) {
+        return "aggressive".equals(mode) ? "全自动" : "保守";
+    }
+
+    private String ago(long ts) {
+        long min = (System.currentTimeMillis() - ts) / 60000L;
+        return min <= 0 ? "刚刚" : (min + " 分钟前");
+    }
+
+    /** 读 media 目录里的镜像日志，B站 + 微信合并显示 */
     private void loadRunLog() {
         if (tvLogBox == null) return;
         StringBuilder out = new StringBuilder();
-        BufferedReader br = null;
-        try {
-            File f = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log");
-            if (!f.exists()) {
-                tvLogBox.setText("（暂无日志）\n打开 B站 并触发一次广告后，这里会显示实时记录");
-                return;
-            }
-            java.util.LinkedList<String> tail = new java.util.LinkedList<String>();
-            br = new BufferedReader(new java.io.FileReader(f));
-            String line;
-            while ((line = br.readLine()) != null) {
-                tail.addLast(line);
-                if (tail.size() > 60) tail.removeFirst();
-            }
-            for (String l : tail) out.append(l).append('\n');
-        } catch (Throwable t) {
-            out.append("（读取失败：").append(t).append("）");
-        } finally {
-            if (br != null) try { br.close(); } catch (Throwable ignored) { }
+        String bili = readTail("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log", 50);
+        String wx = readTail("/sdcard/Android/media/com.tencent.mm/bili_unlockad_wx.log", 30);
+        if (bili != null && !bili.isEmpty()) {
+            out.append("── B站 ──\n").append(bili);
         }
-        tvLogBox.setText(out.length() == 0 ? "（暂无日志）" : out.toString());
+        if (wx != null && !wx.isEmpty()) {
+            if (out.length() > 0) out.append("\n");
+            out.append("── 微信小程序 ──\n").append(wx);
+        }
+        tvLogBox.setText(out.length() == 0
+                ? "（暂无日志）\n打开 B站 或微信小程序 并触发一次广告后，这里会显示实时记录"
+                : out.toString());
         if (logScroll != null) {
             final LogScrollView sc = logScroll;
             sc.post(new Runnable() {
                 public void run() { sc.fullScroll(android.view.View.FOCUS_DOWN); }
             });
+        }
+    }
+
+    /** 读文件最后 n 行 */
+    private String readTail(String path, int n) {
+        try {
+            File f = new File(path);
+            if (!f.exists()) return "";
+            java.util.LinkedList<String> tail = new java.util.LinkedList<String>();
+            BufferedReader br = new BufferedReader(new java.io.FileReader(f));
+            String line;
+            while ((line = br.readLine()) != null) {
+                tail.addLast(line);
+                if (tail.size() > n) tail.removeFirst();
+            }
+            br.close();
+            StringBuilder sb = new StringBuilder();
+            for (String l : tail) sb.append(l).append('\n');
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
         }
     }
 
@@ -800,6 +864,8 @@ public class SettingsActivity extends Activity {
 
         // 关键：写进 B站 自己的外部目录（B站 进程能直接读，不需要 root）
         final boolean wroteBili = writeBiliConf(text);
+        // 微信小程序进程读不到 B站 media 目录（跨应用隔离），必须单独写微信目录
+        final boolean wroteWx = writeWxConf(text);
         if (!wroteBili) {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 public void run() {
@@ -835,6 +901,25 @@ public class SettingsActivity extends Activity {
             File dir = new File(BILI_EXT_DIR);
             if (!dir.exists()) dir.mkdirs();
             File f = new File(BILI_EXT_CONF);
+            fo = new FileOutputStream(f);
+            fo.write(text.getBytes("UTF-8"));
+            fo.close();
+            fo = null;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (fo != null) try { fo.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 写进微信 media 目录（微信 appbrand 进程读不到 B站 目录，必须单独写） */
+    private boolean writeWxConf(String text) {
+        FileOutputStream fo = null;
+        try {
+            File dir = new File("/sdcard/Android/media/com.tencent.mm");
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, "bili_unlockad.conf");
             fo = new FileOutputStream(f);
             fo.write(text.getBytes("UTF-8"));
             fo.close();

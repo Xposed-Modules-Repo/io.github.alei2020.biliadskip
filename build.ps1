@@ -1,4 +1,4 @@
-﻿# Build script for BiliAdSkip (portable)
+# Build script for BiliAdSkip (portable)
 # Usage: pwsh -File build.ps1
 # Optional: pwsh -File build.ps1 -KeystorePath .\release.jks -KeystorePass yourpass
 
@@ -106,7 +106,7 @@ if ($LASTEXITCODE -ne 0) { throw 'inject failed' }
 & $zipalign -f -p 4 "$out\base.apk" "$out\aligned.apk"
 if (-not (Test-Path "$out\aligned.apk")) { throw 'zipalign failed' }
 
-$apkName = 'BiliAdSkip-v2.1.apk'
+$apkName = 'BiliAdSkip-v2.4.apk'
 
 # ---- sign ----
 if ($KeystorePath -and (Test-Path $KeystorePath)) {
