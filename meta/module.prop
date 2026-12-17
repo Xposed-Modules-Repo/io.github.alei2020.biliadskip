@@ -1,0 +1,9 @@
+id=io.github.alei2020.biliadskip
+name=跳广告拿奖励
+version=2.5.18
+versionCode=69
+author=玩了个机儿（酷安同名）
+description=跳过 B站 / 微信小程序与小游戏的开屏、激励视频、试玩广告，跳过广告照拿激励奖励（开屏净化 + 激励解锁 + 自动适配）
+minApiVersion=93
+targetApiVersion=93
+staticScope=false

@@ -1,0 +1,18 @@
+# 构建产物
+/out/
+
+# 签名密钥（绝对不要提交）
+*.jks
+*.keystore
+.keystore_pass
+签名信息.txt
+
+# APK
+*.apk
+
+# IDE / 系统
+.idea/
+.vscode/
+*.iml
+Thumbs.db
+.DS_Store
