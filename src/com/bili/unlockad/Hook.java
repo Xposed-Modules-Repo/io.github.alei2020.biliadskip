@@ -70,15 +70,26 @@ public class Hook implements IXposedHookLoadPackage {
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
-        // 微信：只在 :appbrand*（小程序）进程里装 hook，主进程一律不碰
+        // 微信：所有进程只装轻量防检测；广告 hook 仍只在 :appbrand* 进程安装
         if ("com.tencent.mm".equals(lp.packageName)) {
             String pn = lp.processName;
             if (pn != null && pn.contains("appbrand")) {
+                // 文字加载入口尽量早装，避免新基础库在 Application 启动早期已经读过脚本。
                 try {
                     WxHook.hook(lp.classLoader, pn);
                 } catch (Throwable t) {
                     XposedBridge.log("[BiliAdSkip/wx] hook fail: " + t);
                 }
+                try {
+                    WxHook.hookAppLoaderProbe(lp.classLoader, pn);
+                } catch (Throwable t) {
+                    XposedBridge.log("[BiliAdSkip/wx] app loader probe fail: " + t);
+                }
+            }
+            try {
+                WxStealth.install(lp.classLoader, pn);
+            } catch (Throwable t) {
+                XposedBridge.log("[BiliAdSkip/stealth] install fail: " + t);
             }
             return;
         }

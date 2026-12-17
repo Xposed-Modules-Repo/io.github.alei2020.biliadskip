@@ -1,5 +1,202 @@
 # 更新日志
 
+## v2.5.18（正式版）
+
+- 视频号直播广告：直接跳过直播间，走 `openChannelsLive` 成功回调并发奖
+- 直玩广告：`WAGame.js` 的 `rewardedTime` 改为 1 秒
+- 普通激励视频：`OnClose` 强制 `isEnded=true`
+- 适配 Tinker 热更新：自动获取真实 `DelegateLastClassLoader`，重新安装整套 hook
+- 兼容旧加载入口 `ps1.b3.h` 与新入口 `os1.f.f` / `AbsReader.n`
+- 日志增加实际基础库版本：`reader=PkgReader[1688] [3.18.2]`
+- 兼容要求的完整说明见 `README.md` 的「微信版本与基础库核对」和 `版本核对与安装.md`
+- versionName：2.5.18；versionCode：69
+
+### 微信版本与基础库核对
+
+- 微信官网当前 Android 正式版：**8.0.81（发布 2026-12-11）**
+- 官方 Android 64 位安装包：`weixin8081android3240_0x28005131_arm64_1.apk`
+- 官方下载：https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.apk
+- 用 MT 管理器打开微信安装包，确认 **versionCode = 3240**
+- 用 MT 管理器（root）检查：
+  `/data/data/com.tencent.mm/MicroMsg/appbrand/pkg/commLib`
+  目录内存在 `_1123949441_1688.wxapkg`
+- 模块日志确认实际加载：`reader=PkgReader[1688] [3.18.2]`
+- 32 位官网旧包是 8.0.42，不要用来对齐本版
+
+## v2.5.18-test
+
+- 新增视频号直播广告处理：
+  - 在 `WAGameAd.js` / `WAAppAd.js` 的 `openChannelsLive` 包裝中，带 `rewardTime` 的直播广告直接回调成功，不打开直播间
+  - 伪造 `rewardedDuration=999999`，确保走发奖分支
+  - `invokeCallbackHandler` 兜底：`private_openChannelsLive` 回调里的 `rewardedDuration` 改成 999999
+- 保留 v2.5.17 的 commLib reader 版本日志
+
+## v2.5.17-test
+
+- 仅新增基础库版本日志，不改功能
+- `AbsReader.n` 读取 WAGame.js/WAGameAd.js 时，日志附带 `reader=PkgReader[版本] [...]`
+- 用于群友核对实际使用的 commLib 版本是 1688 还是其他版本
+
+## v2.5.16-test
+
+- v2.5.15 日志显示 classloader watch 装在 base.apk 的 PathClassLoader 上
+- 但系统日志显示游戏进程实际加载 `/data/.../tinker/patch-43cd965a/dex/tinker_classN.apk` 的 classes9/13/17 等，证明 WeChat 热更新后实际运行代码来自 TinkerClassLoader
+- LSPosed 先给到的是 base PathClassLoader，旧模块 hook 的是 base 里的旧类，热更新后的 Tinker 类没有被 hook
+- 新增 Application attach/onCreate 探针：
+  - 拿真实应用 classLoader
+  - 如果不同于 base，就对真实 classLoader 再跑一遍 WxHook.hook
+  - 日志记录 `active app classloader=...`
+- 这一版是解决“更新后整个 hook 都没效果”的关键一层
+
+## v2.5.15-test
+
+- v2.5.14 日志显示新钩子仍只在 app 主 classloader 安装，但 WAGameAppServiceWC.init 没触发
+- 怀疑新版基础库在独立 DexClassLoader 中加载同一批类，绕过了 `lp.classLoader` 上的钩子
+- 新增 `ClassLoader.loadClass` 监视：
+  - 只要任何 classloader 加载 `os1.f`、`je.a`、`AbsReader`，立即挂对应文本入口
+  - 记录命中的 classloader
+- 保留 v2.5.14 的提前装钩顺序与全部旧逻辑
+
+## v2.5.14-test
+
+- v2.5.13 日志里新 loader 钩子安装成功，但软重启进游戏后没有任何 `wxa asset read` / `commlib text read`
+- 怀疑新基础库在 `Application` 启动早期、模块装钩之前就读了脚本
+- 调整加载顺序：
+  - appbrand 进程先执行 WxHook.hook，再安装 WxStealth
+  - WxHook 内先安装 os1.f.f / AbsReader.n / WAGameAppServiceWC.init 钩子
+- 新增 `WAGameAppServiceWC.init observed` 诊断日志
+- 记录所有 `os1.f.f` 读取的资产路径（`wxa asset read`）
+- 行为逻辑不变
+
+## v2.5.13-test
+
+- 找到新版微信脚本加载入口：
+  - `WAGameAppServiceWC.init` 通过 `os1.f.f("wxa_library/NativeGlobal-WAGame.js")` 直接读 assets
+  - 游戏服务文本通过 `ICommLibReader.n("WAGame.js")` -> `AbsReader.n` 读取
+  - 旧 `ps1.b3.h` / AssetReader.t 不再用于这些脚本，所以所有旧补丁都没触发
+- 新增：
+  - hook `os1.f.f(String):String`，对返回的 WAGame 资产文本执行 `patchAdSdk`
+  - hook `AbsReader.n(String):String`，对返回的 WAGame.js/WAGameAd.js 等文本执行 `patchAdSdk`
+  - 记录 `wxa asset read`、`commlib text read`、`sdk patched` 日志
+- 保留 v2.5.12 Worker 消息补丁和 v2.5.9 直玩/激励视频逻辑
+
+## v2.5.12-test
+
+- 新增 Java 层 Worker 消息补丁：
+  - hook `com.tencent.mm.plugin.appbrand.wa.postMsgToWorker`
+  - 在包含 `directGameInfo` 的 `updateWxConfigInfo` 消息中，把 `"rewardedTime":N` 改为 1
+- 不依赖 WAGame.js 文本补丁或 AppBrandInitConfig
+- 保留 v2.5.11 诊断日志与 v2.5.10 配置 hook
+
+## v2.5.11-test
+
+- v2.5.10 Java 直玩配置 hook 已安装但未找到 directGameInfo；广告仍不变 1 秒
+- 诊断加强：
+  - 记录所有 `injector` 脚本路径，定位新版本真实加载的广告脚本
+  - 记录所有非 mbAd 的 `subscribeHandler` 事件类型和 payload
+  - 放宽 `invokeCallbackHandler` 日志到 reward/isEnded/isRewarded/ADOnCloseCallback/hostSettled 等
+- 行为逻辑不变
+
+## v2.5.10-test
+
+- 适配微信内部版本 671109425（8.0.81 热更新）后 WAGame.js 文本补丁失效
+- 新增 Java 层直玩配置补丁：
+  - hook `AppBrandInitConfigWC` 构造完成
+  - 读取 `referrer.g`（privateExtraData）和 `referrer.f`（extraData）JSON
+  - 找到 `directGameInfo.fromInfo.rewardedTime` 后改成 1 秒
+- 保留 v2.5.9 的 WAGame.js 文本补丁、普通激励视频 OnClose 强制、WxStealth
+
+## v2.5.9-test
+
+- 不再依赖直接改 `WAGameDirectGameWorker.js`（该 worker 由 WeChat 原生 createWXLibWorker 加载，当前 AssetReader 钩子看不到）
+- 改为在 `WAGame.js` 下发 `updateWxConfigInfo` 前，把 `appLaunchInfo.referrerInfo.privateExtraData.directGameInfo.fromInfo.rewardedTime` 改为 1 秒
+- Worker 倒计时阈值降为 1 秒，使直玩广告自动完成并回传 DirectAdPlayReached
+- 保留 v2.5.8 的候选脚本和之前版本逻辑
+
+## v2.5.8-test
+
+- SDK 候选加入 `WAGameDirectGameWorker.js`、`WAPCAdapterAppIndex.js`、`WAPCAdapterGameIndex.js`
+- 直玩补丁独立于 `PLAYABLE_FIRST_FRAME_READY` 执行
+
+## v2.5.7-test
+
+- 增加直玩广告（DirectAd）补丁：
+  - 将 DirectAd 倒计时第一次 tick 强制走完成分支，使广告游戏立刻发出 DirectAdPlayReached
+  - 宿主 DirectAd 管理器收到 DirectAdViewExpose 时立即 `_settleReward()` 兜底
+- 诊断日志过滤收窄：只记录 DirectAd / hostSettled / ADOnCloseCallback
+- 保留 v2.5.6 的 q.destroy→Promise 后清空、WxStealth、随机 JS guard、停止 SDK 转储
+
+## v2.5.6-test
+
+- 诊断版：恢复 v2.5.4 的 `q.destroy()` → 完成后清空 `t.mb` 逻辑（v2.5.5 去 destroy 后本机没有再出现 Show）
+- 增加直玩广告桥事件日志：
+  - `subscribeHandler` 中非 `mbAd_` 且含 ad/direct 的事件类型
+  - `invokeCallbackHandler` 中含 direct / isRewarded / isEnded 的回调 payload
+- 用于确认失败广告是普通激励视频还是直玩广告（DirectAd），不改奖励逻辑
+
+## v2.5.5-test
+
+- 试玩跳过逻辑不再调用 `q.destroy()`，也不主动清空 `t.mb`
+  - v2.5.4 软重启实测：偶尔一次 Show/OnClose 后，后续反复只有 Create/OnLoad、没有 WeAppRewardAd_Show，奖励命中极低
+  - 改为只做 `t.isEnded=true` + reward + close，让广告 SDK 自己管理连接生命周期
+  - 保留随机 JS guard、包名隐藏、Xposed 栈检测绕过、停止 SDK 转储
+
+## v2.5.4-test
+
+- 回退 v2.5.2 的“destroy 后立即清空 t.mb”
+  - v2.5.3 实测：第一次奖励成功后，日志持续出现 RecreateReq/Create/OnLoad，但没有新的 WeAppRewardAd_Show，后续广告打不开
+  - 恢复 v2.5.1 的 destroy Promise 完成后置空，保留防检测改动
+
+## v2.5.3-test
+
+- 微信侧增加防检测：
+  - 所有微信进程 hook `ApplicationPackageManager` 的 `queryIntentActivities`、`getPackageInfo`、`getApplicationInfo`、`getInstalledPackages`、`getInstalledApplications`，查询结果里去掉本模块包名
+  - 微信 8.0.81 的 Xposed 栈检测 `com.tencent.mm.app.k3.a(StackTraceElement[])` 直接返回 false（WeKit 同款思路）
+  - 试玩跳过 JS 不再使用 `__biliWxPlayable` 这个固定全局变量，改为随机属性名
+  - 不再把 WAGameAd.js / WAAppAd.js 的 SDK 文本写到 `/sdcard/Android/media/com.tencent.mm/bili_unlockad_sdk_*`
+
+## v2.5.2-test
+
+- 试玩跳过后立即清空 `t.mb`，不再等 `q.destroy()` Promise 完成
+  - 修复连续快速点广告时，下一次 show 复用正在销毁的旧连接，导致偶尔奖励不结算
+  - 保留 `q.destroy()` 作为正常收尾，保证奖励结算
+  - 保留 traceid fallback + q.mbId guard
+
+## v2.5.1-test
+
+- 试玩广告跳过逻辑恢复 `q.destroy()`，并在 destroy 完成后把 `t.mb` 置空
+  - 修复 v2.5 去掉 `q.destroy()` 后出现的试玩广告奖励不结算
+  - 保留清空引用，避免旧连接残留导致后续点广告无响应
+  - 去重键继续使用 traceid 优先 + 一次性 id 兜底
+
+## v2.5
+
+### 修复
+- **微信小游戏试玩广告连续领取后，再点广告无响应**：
+  - 去掉试玩跳过逻辑里对 `t.mb.destroy()` 的提前销毁；外层 `RewardedVideoAd` 还会复用 mb 连接，提前销毁会留下「t.mb 非空但已死」的状态，后续 `show()` 无响应
+  - 跳过逻辑的去重键从可能为空的 `traceid` 改为广告实例 `mbId`，避免后续广告被一次性标记为已处理
+
+### 新增 / 调整
+- **设置页新增「结束微信所有后台进程（强停）」**
+  - 点击后确认，root 执行 `am force-stop com.tencent.mm`，一次清掉微信主进程、小程序/小游戏后台与 xweb/hotpot 等进程
+  - 用于模块/微信更新或旧进程状态异常时恢复，无需重装微信
+- **QQ 问题反馈群：1009764004**
+  - 设置页操作卡增加「问题反馈 QQ 群」入口（点击复制群号）
+  - 反馈页增加 QQ 反馈群按钮
+  - README 的反馈方式同步更新
+- **反馈页完整日志导出**：
+  - 不再只读 B站私有日志的最后 80 行；完整读取 B站私有/镜像日志 + 微信日志（含 debug/scripts/procs 调试日志）
+  - 新增「导出完整日志到文件（txt）」，通过系统文件选择器保存，不截断
+  - 环境信息增加微信版本；复制/分享也使用完整报告
+- **不生效处理指引**写入设置页使用说明、反馈页与 README：
+  - 只保留本模块 → 强制结束微信/完整重启手机 → 仍不生效时到微信官网下载最新版微信覆盖安装（保留聊天记录）→ 重启手机
+- **微信风控提示**写入设置页、设置页使用说明、反馈页与 README：
+  - 微信风控较严格，点开激励视频后建议等待 3~5 秒再关闭，较稳；不要连续快速点广告
+- 「使用说明」中的作用域描述更新为「哔哩哔哩 + 微信」；补充微信小程序/小游戏支持场景
+
+### 版本
+- versionName `2.5`，versionCode `50`
+
 ## v2.4
 
 ### 更名说明

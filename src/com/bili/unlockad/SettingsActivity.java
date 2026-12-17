@@ -43,6 +43,7 @@ public class SettingsActivity extends Activity {
     private static final int ACCENT = 0xFFFB7299;
     private static final int OK = 0xFF34C759;
     private static final int BAD = 0xFFFF3B30;
+    private static final String FEEDBACK_GROUP = "1009764004";
 
     private Switch swSplash, swAggressive, swLog;
     private SeekBar sbDelay;
@@ -219,6 +220,13 @@ public class SettingsActivity extends Activity {
                 + "· 建议 1500~2500ms");
         settingCard.addView(delayHint);
 
+        TextView wxRiskHint = new TextView(this);
+        wxRiskHint.setTextSize(11);
+        wxRiskHint.setTextColor(0xFFE07000);
+        wxRiskHint.setPadding(0, dp(8), 0, dp(2));
+        wxRiskHint.setText("微信风控较严格：点开激励视频后建议等 3~5 秒再关闭，较稳；不要连续快速点广告。");
+        settingCard.addView(wxRiskHint);
+
         // ---------- 运行日志卡 ----------
         LinearLayout logCard = card(root, dp(12));
         LinearLayout logHead = new LinearLayout(this);
@@ -282,6 +290,54 @@ public class SettingsActivity extends Activity {
         actionCard.addView(divider());
         actionCard.addView(actionRow("使用说明", new View.OnClickListener() {
             public void onClick(View v) { showHelp(); }
+        }));
+        actionCard.addView(divider());
+        actionCard.addView(actionRow("结束微信所有后台进程（强停）", new View.OnClickListener() {
+            public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("结束微信所有进程")
+                        .setMessage("会强制停止微信主进程和所有小程序/小游戏后台，聊天记录不受影响。"
+                                + "结束后重新打开微信再测试。")
+                        .setPositiveButton("结束微信", new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                new Thread(new Runnable() {
+                                    public void run() {
+                                        boolean ok = false;
+                                        try {
+                                            Process p = Runtime.getRuntime().exec(new String[]{
+                                                    "su", "-c", "am force-stop com.tencent.mm"});
+                                            p.waitFor();
+                                            ok = p.exitValue() == 0;
+                                        } catch (Throwable ignored) { }
+                                        final boolean success = ok;
+                                        runOnUiThread(new Runnable() {
+                                            public void run() {
+                                                toast(success
+                                                        ? "已结束微信所有进程，重新打开微信测试"
+                                                        : "结束微信失败，请检查 root 授权");
+                                            }
+                                        });
+                                    }
+                                }).start();
+                            }
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            }
+        }));
+        actionCard.addView(divider());
+        actionCard.addView(actionRow("问题反馈 QQ 群：" + FEEDBACK_GROUP + "（点击复制）",
+                new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("qq_group", FEEDBACK_GROUP));
+                    toast("群号已复制，打开 QQ 搜索加入");
+                } catch (Throwable t) {
+                    toast("复制失败");
+                }
+            }
         }));
 
         // 底部按钮已移除（自动刷新 + 使用说明已覆盖其功能）
@@ -966,22 +1022,30 @@ public class SettingsActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("使用说明 · v" + appVersionName())
                 .setMessage("【安装】\n"
-                        + "1. LSPosed 里启用本模块，作用域只勾「哔哩哔哩」\n"
+                        + "1. LSPosed 里启用本模块，作用域勾「哔哩哔哩」和「微信」\n"
                         + "2. 重启手机（或软重启 zygote）\n"
-                        + "3. 首次保存会给「所有文件访问权限」，必须允许\n\n"
+                        + "3. 首次保存配置/查看日志时，给「所有文件访问权限」\n\n"
                         + "【日常使用】\n"
-                        + "· 改设置：拨动开关自动保存，B站 开着时 2 秒内自动生效\n"
-                        + "· 换模块版本：必须重启手机一次，否则模块不会生效\n"
-                        + "· 状态卡显示「模块未生效」时，按提示重启即可\n\n"
+                        + "· 改设置：拨动开关自动保存，目标应用重开即可生效\n"
+                        + "· 换模块版本/改作用域：完整重启手机一次\n"
+                        + "· 状态卡显示「模块未生效」时，按提示强制结束微信/B站或完整重启\n"
+                        + "· 微信风控较严格：点开激励视频后建议等 3~5 秒再关闭，较稳\n\n"
                         + "【支持场景】\n"
-                        + "· 开屏广告 —— 完全跳过\n"
-                        + "· 小游戏激励 —— 点一下直接发奖\n"
-                        + "· 短剧 / 小说 —— 广告页自动关闭并发奖\n\n"
+                        + "· B站：开屏 / 激励 / 小游戏 / 短剧 / 小说\n"
+                        + "· 微信小程序/小游戏：开屏 / 激励视频 / 试玩\n"
+                        + "· 微信视频广告：手动关闭后照发奖励\n\n"
+                        + "【不生效怎么办】\n"
+                        + "1. 只启用本模块，作用域勾哔哩哔哩 + 微信\n"
+                        + "2. 点设置页「结束微信所有后台进程」强停微信，或完整重启手机\n"
+                        + "3. 仍不生效：到微信官网（weixin.qq.com）下载最新版微信，"
+                        + "覆盖安装（保留聊天记录）后再重启手机\n"
+                        + "4. 还不行：导出日志，加入问题反馈群 " + FEEDBACK_GROUP + "\n\n"
                         + "【两种模式】\n"
                         + "· 全自动（激进）：更省事，可能触发风控\n"
                         + "· 保守：广告手动退出，也会照常发奖\n\n"
                         + "作者：玩了个机儿（酷安同名）\n"
-                        + "GitHub：github.com/alei2020/BiliAdSkip")
+                        + "GitHub：github.com/alei2020/BiliAdSkip\n"
+                        + "问题反馈 QQ 群：" + FEEDBACK_GROUP)
                 .setPositiveButton("知道了", null)
                 .show();
     }

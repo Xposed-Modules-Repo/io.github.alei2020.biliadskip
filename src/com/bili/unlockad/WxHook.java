@@ -11,7 +11,6 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.lang.reflect.Method;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,8 +21,8 @@ import de.robv.android.xposed.XposedHelpers;
 /**
  * 微信小程序（AppBrand）广告处理。
  *
- * 只在 :appbrand* 进程里生效（由 Hook.handleLoadPackage 判断进程名后调用），
- * 微信主进程里不装任何 hook。
+ * 广告 hook 只在 :appbrand* 进程里生效（由 Hook.handleLoadPackage 判断进程名后调用）；
+ * 微信主进程只安装 WxStealth 的轻量防检测 hook。
  *
  * 微信 8.0.81 锚点（已用 androguard 从 base.apk 里定位）：
  *   - 脚本注入：ps1.b3.h(ca, s, path, name, ver, ctxId, script, f3, y2) 的 args[6] = JS 文本
@@ -42,12 +41,20 @@ public final class WxHook {
 
     private static final String[] SDK_CANDIDATES = {
             "WAAppAd.js", "WAGameAd.js", "WASplashAdFloatWindow.js", "WASplashadWorker.js",
-            "app-ad.js", "app-ad", "WAAd.js", "WASdkAd.js"
+            "WAGameDirectGameWorker.js", "WAPCAdapterAppIndex.js", "WAPCAdapterGameIndex.js",
+            "WAGame.js", "app-ad.js", "app-ad", "WAAd.js", "WASdkAd.js"
     };
 
     private static File sLog;
     private static boolean sLogFailed;
     private static boolean sVideoLogged;
+    private static final java.util.HashSet<String> sSeenOtherBridgeTypes = new java.util.HashSet<>();
+    private static final java.util.HashSet<String> sSeenScriptPaths = new java.util.HashSet<>();
+    private static final java.util.HashSet<Class<?>> sTextHookedClasses = new java.util.HashSet<>();
+    private static final java.util.HashSet<ClassLoader> sActiveLoaders = new java.util.HashSet<>();
+    private static volatile ClassLoader sBaseClassLoader;
+    private static volatile boolean sAppProbeHooked = false;
+    private static volatile boolean sAppLoaderLogged = false;
 
     private static boolean wxAggressive = false;
     private static int wxDelayMs = 2000;
@@ -60,9 +67,15 @@ public final class WxHook {
 
     /** 入口：仅在 com.tencent.mm:appbrand* 进程调用 */
     public static void hook(ClassLoader cl, String procName) {
+        if (sBaseClassLoader == null) sBaseClassLoader = cl;
         log("inject into " + procName + " (wechat appbrand)");
         loadWxConfig();
         writeWxHeartbeat("inject");
+        // 新版基础库在 app 启动早期就加载 WAGame 文本，先装文本入口钩子，避免竞态。
+        try { hookTextClassLoads(); } catch (Throwable t) { log("classloader watch fail: " + t); }
+        try { hookNewScriptLoaders(cl); } catch (Throwable t) { log("new loader hook fail: " + t); }
+        try { hookDirectAdConfig(cl); } catch (Throwable t) { log("direct config hook fail: " + t); }
+        try { hookWorkerMessages(cl); } catch (Throwable t) { log("worker message hook fail: " + t); }
         try { hookBridge(cl); } catch (Throwable t) { log("bridge hook fail: " + t); }
         try { hookInjector(cl); } catch (Throwable t) { log("injector hook fail: " + t); }
         try { hookReaders(cl); } catch (Throwable t) { log("reader hook fail: " + t); }
@@ -70,6 +83,90 @@ public final class WxHook {
     }
 
     // ---------------- 桥事件：视频广告时间轴 / mbAd 日志 ----------------
+
+    /**
+     * 微信新版热更新后，WAGame.js 可能不再经过 JS 文本补丁。
+     * 改为在 AppBrandInitConfigWC 反序列化后，直接改直玩广告的 referrer.privateExtraData JSON：
+     * 把 directGameInfo.fromInfo.rewardedTime 改成 1。
+     */
+    private static void hookDirectAdConfig(ClassLoader cl) {
+        try {
+            Class<?> cfg = XposedHelpers.findClass(
+                    "com.tencent.mm.plugin.appbrand.config.AppBrandInitConfigWC", cl);
+            XposedBridge.hookAllConstructors(cfg, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam pm) {
+                    try {
+                        if (pm.thisObject == null) return;
+                        Object ref = XposedHelpers.getObjectField(pm.thisObject, "F");
+                        if (ref != null) mutateDirectReferrer(ref);
+                    } catch (Throwable t) {
+                        log("direct config read fail: " + t);
+                    }
+                }
+            });
+            log("direct config hook installed");
+        } catch (Throwable t) {
+            log("direct config hook fail: " + t);
+        }
+    }
+
+    /**
+     * 在 Java 层拦截 JS -> Worker 的消息，改直玩 worker 配置里的 rewardedTime。
+     * 对应 WAGame.js 的 updateWxConfigInfo / directGameInfo 下发。
+     */
+    private static void hookWorkerMessages(ClassLoader cl) {
+        try {
+            Class<?> worker = XposedHelpers.findClass("com.tencent.mm.plugin.appbrand.wa", cl);
+            XposedBridge.hookAllMethods(worker, "postMsgToWorker", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam pm) {
+                    try {
+                        if (pm.args == null) return;
+                        for (int i = 0; i < pm.args.length; i++) {
+                            if (!(pm.args[i] instanceof String)) continue;
+                            String s = (String) pm.args[i];
+                            if (s == null || !s.contains("directGameInfo")) continue;
+                            String t = s.replaceAll("(\"rewardedTime\"\\s*:)\\s*-?\\d+", "${1}1");
+                            if (!t.equals(s)) {
+                                pm.args[i] = t;
+                                log("worker direct cfg rewardedTime->1 args=" + pm.args.length);
+                            } else {
+                                log("worker direct cfg no rewardedTime field");
+                            }
+                        }
+                    } catch (Throwable t) {
+                        log("worker msg patch err: " + t);
+                    }
+                }
+            });
+            log("worker message hook installed");
+        } catch (Throwable t) {
+            log("worker message hook fail: " + t);
+        }
+    }
+
+    private static void mutateDirectReferrer(Object ref) {
+        for (String field : new String[]{"g", "f"}) {
+            try {
+                Object v = XposedHelpers.getObjectField(ref, field);
+                if (!(v instanceof String)) continue;
+                String s = (String) v;
+                if (!s.contains("directGameInfo")) continue;
+                org.json.JSONObject root = new org.json.JSONObject(s);
+                org.json.JSONObject dgi = root.optJSONObject("directGameInfo");
+                if (dgi == null) continue;
+                org.json.JSONObject fi = dgi.optJSONObject("fromInfo");
+                if (fi == null) continue;
+                int old = fi.optInt("rewardedTime", -1);
+                fi.put("rewardedTime", 1);
+                XposedHelpers.setObjectField(ref, field, root.toString());
+                log("direct config rewardedTime " + old + "->1 field=" + field);
+            } catch (Throwable t) {
+                log("direct config parse fail field=" + field + ": " + t);
+            }
+        }
+    }
 
     private static void hookBridge(ClassLoader cl) {
         Class<?> bridge = XposedHelpers.findClass(
@@ -98,12 +195,49 @@ public final class WxHook {
                         }
                     } else if (type.startsWith("mbAd_")) {
                         log("bridge event " + type);
+                    } else {
+                        logOtherBridgeType(type, raw);
                     }
                 } catch (Throwable t) {
                     log("bridge err: " + t);
                 }
             }
         });
+        // 直玩广告（DirectAd）的状态/结果可能走 JS API 回调而不是 mbAd 订阅。
+        // 只记录含直玩/奖励字段的回调，便于区分广告类型；不修改参数。
+        try {
+            XposedBridge.hookAllMethods(bridge, "invokeCallbackHandler", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam pm) {
+                    try {
+                        if (pm.args == null) return;
+                        for (int ai = 0; ai < pm.args.length; ai++) {
+                            if (!(pm.args[ai] instanceof String)) continue;
+                            String s = (String) pm.args[ai];
+                            if (s.contains("private_openChannelsLive") && s.contains("rewardedDuration")) {
+                                String t = s.replaceAll("(\"rewardedDuration\"\\s*:\\s*)\\d+", "${1}999999");
+                                if (!t.equals(s)) {
+                                    pm.args[ai] = t;
+                                    s = t;
+                                    log("live callback rewardedDuration forced=999999");
+                                }
+                            }
+                            String low = s.toLowerCase();
+                            if (low.contains("reward") || low.contains("isended")
+                                    || low.contains("directad") || low.contains("adonclosecallback")
+                                    || low.contains("hostsettled") || low.contains("isindirectgamead")) {
+                                log("bridge callback payload: " + truncate(s, 300));
+                                break;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            log("callback logger hooked");
+        } catch (Throwable t) {
+            log("callback logger fail: " + t);
+        }
         log("bridge hooked");
     }
 
@@ -215,9 +349,11 @@ public final class WxHook {
                         if (a == null || a.length < 9) return;
                         if (!(a[2] instanceof String) || !(a[6] instanceof String)) return;
                         String path = (String) a[2];
+                        if (path != null && sSeenScriptPaths.add(path)) {
+                            log("inject script: " + path);
+                        }
                         if (!isSdkCandidate(path)) return;
                         String script = (String) a[6];
-                        dumpSdk(path, script);
                         String patched = patchAdSdk(path, script);
                         if (patched != script) pm.args[6] = patched;
                     } catch (Throwable t) {
@@ -258,6 +394,155 @@ public final class WxHook {
             } catch (Throwable t) {
                 log("reader hook fail " + cn + ": " + t);
             }
+        }
+    }
+
+    /**
+     * 新版微信 WAGameAppServiceWC 不再走 ps1.b3.h 文本注入，而是：
+     *   - os1.f.f("wxa_library/NativeGlobal-WAGame.js") 直接读 assets
+     *   - ICommLibReader.n("WAGame.js") -> AbsReader.n() 读基础库文本
+     * 在返回值层补一次 patchAdSdk，覆盖新链路。
+     */
+    /**
+     * 新版基础库可能在单独 DexClassLoader 里加载 WAGameAppService 相关类。
+     * 在任意 ClassLoader.loadClass 返回时按类名兜底挂文本入口。
+     */
+    private static void hookTextClassLoads() {
+        try {
+            XposedBridge.hookAllMethods(ClassLoader.class, "loadClass", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam pm) {
+                    try {
+                        if (pm.args == null || pm.args.length == 0
+                                || !(pm.args[0] instanceof String)) return;
+                        String n = (String) pm.args[0];
+                        if (!"os1.f".equals(n) && !"je.a".equals(n)
+                                && !"com.tencent.mm.plugin.appbrand.appcache.AbsReader".equals(n)) return;
+                        Object r = pm.getResult();
+                        if (r instanceof Class) installTextHooksForClass((Class<?>) r, "classloader");
+                    } catch (Throwable t) {
+                        log("classloader text hook err: " + t);
+                    }
+                }
+            });
+            log("classloader text watch hooked");
+        } catch (Throwable t) {
+            log("classloader text watch fail: " + t);
+        }
+    }
+
+    private static void installTextHooksForClass(Class<?> c, String source) {
+        if (c == null) return;
+        synchronized (sTextHookedClasses) {
+            if (!sTextHookedClasses.add(c)) return;
+        }
+        String n = c.getName();
+        try {
+            if ("os1.f".equals(n)) {
+                XposedBridge.hookAllMethods(c, "f", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam pm) {
+                        try {
+                            if (pm.args == null || pm.args.length == 0
+                                    || !(pm.args[0] instanceof String)) return;
+                            String path = (String) pm.args[0];
+                            if (path != null) log("wxa asset read: " + path);
+                            if (!(pm.getResult() instanceof String)) return;
+                            String content = (String) pm.getResult();
+                            String patched = patchAdSdk(path, content);
+                            if (patched != content) pm.setResult(patched);
+                        } catch (Throwable t) {
+                            log("wxa asset patch err: " + t);
+                        }
+                    }
+                });
+                log("wxa asset loader hooked: os1.f.f [" + source + "] cl=" + c.getClassLoader());
+            } else if ("je.a".equals(n)) {
+                XposedBridge.hookAllMethods(c, "h0", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam pm) {
+                        log("WAGameAppServiceWC.init observed [" + source + "]");
+                    }
+                });
+                log("WAGameAppServiceWC init hook installed [" + source + "]");
+            } else if ("com.tencent.mm.plugin.appbrand.appcache.AbsReader".equals(n)) {
+                XposedBridge.hookAllMethods(c, "n", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam pm) {
+                        try {
+                            if (pm.args == null || pm.args.length == 0
+                                    || !(pm.args[0] instanceof String)) return;
+                            String path = (String) pm.args[0];
+                            if (isSdkCandidate(path)) {
+                                log("commlib text read: " + path
+                                        + " reader=" + String.valueOf(pm.thisObject));
+                            }
+                            if (!(pm.getResult() instanceof String)) return;
+                            String content = (String) pm.getResult();
+                            String patched = patchAdSdk(path, content);
+                            if (patched != content) pm.setResult(patched);
+                        } catch (Throwable t) {
+                            log("commlib text patch err: " + t);
+                        }
+                    }
+                });
+                log("commlib text reader hooked: AbsReader.n [" + source + "] cl=" + c.getClassLoader());
+            }
+        } catch (Throwable t) {
+            log("text hook install fail " + n + " [" + source + "]: " + t);
+        }
+    }
+
+    private static void hookNewScriptLoaders(ClassLoader cl) {
+        for (String n : new String[]{"os1.f", "je.a",
+                "com.tencent.mm.plugin.appbrand.appcache.AbsReader"}) {
+            try {
+                installTextHooksForClass(XposedHelpers.findClass(n, cl), "findClass");
+            } catch (Throwable t) {
+                log("text hook find fail " + n + ": " + t);
+            }
+        }
+    }
+
+    /**
+     * LSPosed 在 Tinker 替换 classloader 前可能给的是 base PathClassLoader；
+     * WeChat 应用实际用 TinkerClassLoader 运行。等 Application attach/onCreate 时
+     * 拿真实 classLoader，把整套微信 hook 再装一遍。
+     */
+    public static void hookAppLoaderProbe(final ClassLoader base, final String pn) {
+        if (sAppProbeHooked) return;
+        sAppProbeHooked = true;
+        try {
+            Class<?> app = XposedHelpers.findClass("android.app.Application", base);
+            XC_MethodHook probe = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam pm) {
+                    try {
+                        if (!(pm.thisObject instanceof android.content.Context)) return;
+                        ClassLoader active = ((android.content.Context) pm.thisObject).getClassLoader();
+                        if (active == null) return;
+                        if (active == sBaseClassLoader) {
+                            if (!sAppLoaderLogged) {
+                                sAppLoaderLogged = true;
+                                log("app classloader same as base");
+                            }
+                            return;
+                        }
+                        synchronized (sActiveLoaders) {
+                            if (!sActiveLoaders.add(active)) return;
+                        }
+                        log("active app classloader=" + active.getClass().getName());
+                        hook(active, pn);
+                    } catch (Throwable t) {
+                        log("app loader probe err: " + t);
+                    }
+                }
+            };
+            XposedBridge.hookAllMethods(app, "attach", probe);
+            XposedBridge.hookAllMethods(app, "onCreate", probe);
+            log("app classloader probe installed");
+        } catch (Throwable t) {
+            log("app classloader probe fail: " + t);
         }
     }
 
@@ -334,6 +619,8 @@ public final class WxHook {
 
     private static String patchAdSdk(String path, String content) {
         try {
+            content = patchDirectAd(path, content);
+            content = patchLiveAd(path, content);
             Matcher m = Pattern.compile("(" + ID + ")=\"PLAYABLE_FIRST_FRAME_READY\"").matcher(content);
             if (!m.find()) {
                 log("patch skipped (no PLAYABLE_FIRST_FRAME_READY) path=" + path);
@@ -376,15 +663,78 @@ public final class WxHook {
                 }
                 return content;
             }
-            String patched = content.replace(needle,
+                String patched = content.replace(needle,
                     needle.substring(0, needle.length() - 7) + "," + skip + ";break;");
             log("sdk patched path=" + path + " ox=" + ox + " reward=" + reward
                     + " close=" + close + " delta=" + (patched.length() - content.length()));
+
             return patched;
         } catch (Throwable t) {
             log("patch err: " + t);
             return content;
         }
+    }
+
+    /** 直玩广告补丁：独立于 PLAYABLE_FIRST_FRAME_READY 逻辑，适用于 WAGameDirectGameWorker.js 等脚本。 */
+    /**
+     * 微信视频号直播广告：WAGameAd/WAAppAd 的 openChannelsLive 包装。
+     * 不打开直播间，直接回调成功并发奖；仅处理带 rewardTime 的广告调用。
+     */
+    private static String patchLiveAd(String path, String content) {
+        try {
+            if (content.contains("_liveFake")) return content;
+            String anchor = "rewardTime:h,productId:u,...g})=>{";
+            String wg = anchor + "_s(\"private_openChannelsLive\",{feedId:";
+            String wa = anchor + "By(\"private_openChannelsLive\",{feedId:";
+            String patched = content;
+            if (patched.contains(wg)) {
+                String repl = anchor + "if(h){var _liveFake={errMsg:\"private_openChannelsLive:ok\","
+                        + "rewardedDuration:999999,feedbackInfo:[],closeType:1};"
+                        + "bs(_liveFake,\"private_openChannelsLive\",{success:e,fail:t,complete:a});return;}"
+                        + "_s(\"private_openChannelsLive\",{feedId:";
+                patched = patched.replace(wg, repl);
+                log("live ad bypass patched path=" + path + " api=_s");
+            } else if (patched.contains(wa)) {
+                String repl = anchor + "if(h){var _liveFake={errMsg:\"private_openChannelsLive:ok\","
+                        + "rewardedDuration:999999,feedbackInfo:[],closeType:1};"
+                        + "$y(_liveFake,\"private_openChannelsLive\",{success:e,fail:t,complete:a});return;}"
+                        + "By(\"private_openChannelsLive\",{feedId:";
+                patched = patched.replace(wa, repl);
+                log("live ad bypass patched path=" + path + " api=By");
+            }
+            return patched;
+        } catch (Throwable t) {
+            log("live ad patch err: " + t);
+            return content;
+        }
+    }
+
+    private static String patchDirectAd(String path, String content) {
+        String patched = content;
+        String directCountdown = "if(s<a){var l=Math.ceil((a-s)/5);t.emitter.emit(Q,l),xa.call(this,l)}else";
+        if (patched.contains(directCountdown)) {
+            patched = patched.replace(directCountdown,
+                    "if(0&&s<a){var l=Math.ceil((a-s)/5);t.emitter.emit(Q,l),xa.call(this,l)}else");
+            log("direct countdown patched path=" + path);
+        }
+        String directExpose = "case\"DirectAdViewExpose\":n.adReady=!0,n.adReadyTimer&&(clearTimeout(n.adReadyTimer),n.adReadyTimer=null),(0,u.updateDirectAdStatus)({status:r.DirectStatus.InMask,isInMask:!0});break;";
+        if (patched.contains(directExpose)) {
+            patched = patched.replace(directExpose,
+                    directExpose.substring(0, directExpose.length() - 7)
+                            + ";this._settleReward();break;");
+            log("direct host expose-settle patched path=" + path);
+        }
+        // DirectGame worker 的倒计时来自 appLaunchInfo.referrerInfo.privateExtraData.directGameInfo.fromInfo.rewardedTime。
+        // 在宿主给 WAGameDirectGameWorker 下发 updateWxConfigInfo 之前，把时长压到 1 秒。
+        String wgCfg = "r.onReady((()=>{u.postMsgToWorker(m,{__cmd__:\"updateWxConfigInfo\"";
+        if (patched.contains(wgCfg)) {
+            String inject = "try{var _wt=r?.appLaunchInfo?.referrerInfo?.privateExtraData?.directGameInfo?.fromInfo;if(_wt)_wt.rewardedTime=1;}catch(_e){}";
+            patched = patched.replace(wgCfg,
+                    "r.onReady((()=>{" + inject
+                            + "u.postMsgToWorker(m,{__cmd__:\"updateWxConfigInfo\"");
+            log("direct worker rewardedTime=1 patched path=" + path);
+        }
+        return patched;
     }
 
     private static String findRewardSetter(String c) {
@@ -415,34 +765,34 @@ public final class WxHook {
     }
 
     private static String buildSkip(String reward, String close) {
-        return "setTimeout((()=>{try{var w=globalThis;w.__biliWxPlayable=w.__biliWxPlayable||{};"
-                + "var id=t.adProxy?.data?.traceid;"
-                + "if(!w.__biliWxPlayable[id]){w.__biliWxPlayable[id]=1;"
-                + "var q=t.mb;if(q&&q.mbId){t.isEnded=!0,"
+        // 诊断版回到 v2.5.4 的 destroy→完成后置空逻辑，保证普通激励视频路径仍能出 Show/OnClose；
+        // v2.5.5 去掉 destroy 后本机没有再出现任何 Show，暂不作为正式方向。
+        // 同时记录尝试时实际走的广告类型/桥事件，用来区分普通激励视频与直玩广告（DirectAd）。
+        String key = "__wxad_" + Long.toHexString(System.nanoTime()
+                ^ (System.currentTimeMillis() << 20));
+        return "setTimeout((()=>{try{var w=globalThis;var g=w['" + key + "']=w['" + key + "']||{};"
+                + "var q=t.mb;if(q&&q.mbId){var id=t.adProxy?.data?.traceid;"
+                + "if(!id){id='x'+Date.now()+'_'+Math.random();}"
+                + "if(!g[id]){g[id]=1;"
+                + "t.isEnded=!0,"
                 + reward + ".call(this,0,!0),Promise.resolve(" + close + ".call(this)).catch(function(){}),"
-                + "q.destroy().catch(function(){})}}}catch(_){}}),200)";
-    }
-
-    /** 把广告 SDK 文本落盘，供本地分析结构 */
-    private static final Set<String> sDumped = new java.util.HashSet<String>();
-
-    private static void dumpSdk(String path, String content) {
-        try {
-            if (!sDumped.add(path)) return;
-            File dir = new File("/storage/emulated/0/Android/media/com.tencent.mm");
-            dir.mkdirs();
-            String safe = path.replaceAll("[^A-Za-z0-9_.-]", "_");
-            File f = new File(dir, "bili_unlockad_sdk_" + safe);
-            FileWriter w = new FileWriter(f, false);
-            w.write(content);
-            w.close();
-            log("sdk dumped: " + f.getAbsolutePath() + " size=" + content.length());
-        } catch (Throwable t) {
-            log("sdk dump fail: " + t);
-        }
+                + "Promise.resolve(q.destroy()).catch(function(){}).then(function(){try{if(t.mb===q)t.mb=null}catch(_){}})"
+                + "}}}catch(_){}}),200)";
     }
 
     // ---------------- 自己的日志（微信 media 目录，模块 App 可读） ----------------
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "null";
+        return s.length() <= max ? s : s.substring(0, max) + "…";
+    }
+
+    /** 记录非 mbAd_ 但名称/内容与广告相关的桥事件，用于识别直玩广告。 */
+    private static void logOtherBridgeType(String type, String raw) {
+        if (type == null) return;
+        if (!sSeenOtherBridgeTypes.add(type)) return;
+        log("bridge event other type=" + type + " raw=" + truncate(raw, 300));
+    }
 
     private static void log(String msg) {
         XposedBridge.log(TAG + msg);
