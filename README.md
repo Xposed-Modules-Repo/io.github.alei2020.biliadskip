@@ -236,6 +236,41 @@ onAdDontReward -> reward (...BWARewardHelper$b)
 - v2.5.18 已适配 Tinker 热更新的真实 `DelegateLastClassLoader`，并覆盖普通激励视频、直玩广告、视频号直播广告
 - B站 理论上适用于 9.x 系列，其他版本未验证；微信小程序 / 小游戏广告走微信自研 mbAd 通道，理论上各小程序通用
 
+## 权限说明（root 与「所有文件访问权限」）
+
+本模块运行在 root + LSPosed 环境；模块 App 还会分别请求 root 和“所有文件访问权限”，两者用途不同。
+
+### root 权限的目的
+
+- 运行 LSPosed 宿主（KernelSU / Magisk / APatch）
+- 读取 B站私有日志 `/data/data/tv.danmaku.bili/files/bili_unlockad.log`，用于拦截统计和导出完整日志
+- 把配置复制到 `/data/local/tmp/bili_unlockad.conf`，兼容旧读取路径
+- 在设置页点「结束微信所有后台进程（强停）」时执行 `am force-stop com.tencent.mm`
+- 没给模块 App 授权 root 时：LSPosed 注入仍可能正常，但拦截统计、强停微信、私有日志导出和 `/data/local/tmp` 旧路径配置会受影响
+
+### 「所有文件访问权限」的目的
+
+- 写入配置：
+  - `/sdcard/Android/media/tv.danmaku.bili/bili_unlockad.conf`
+  - `/sdcard/Android/media/com.tencent.mm/bili_unlockad.conf`
+- 读取心跳并判断运行状态：
+  - `bili_unlockad_heartbeat.conf`
+  - `bili_unlockad_wx_heartbeat.conf`
+- 读取拦截统计和日志：
+  - `bili_stats.conf`、`bili_wx_stats.conf`
+  - `bili_unlockad_run.log`、`bili_unlockad_wx.log` 及微信调试/脚本/进程日志
+- 导出完整日志
+- Xposed hook 注入本身不依赖这个权限；但模块 App 保存设置、显示状态/统计和导出日志需要它
+- 未授权时的现象：状态卡显示“还没检测到运行”或“模块未运行”，导出日志为空/读取失败，设置页可能保存失败
+
+### 为什么需要两套权限
+
+- Android 11+ 不允许模块 App 直接读 `Android/data`；模块使用 `Android/media/<包名>/` 作为 B站/微信交换配置和日志的中转目录
+- B站、微信读取自己的 media 目录不需要特殊权限；模块 App 读其他 App 的 media 目录需要“所有文件访问权限”
+- root 主要处理 `/data/...`、`/data/local/tmp` 和强停进程，不替代跨 App 的 media 访问
+
+> 当前代码只读写上述模块相关文件。系统授予的是“所有文件访问权限”这个大权限；不需要改设置/看日志时可以按需收回，但收回后状态检测、日志导出和配置保存会失效。
+
 ## 常见问题
 
 ### 导出日志为空 / 模块状态读取失败 / 显示“还没检测到运行”
