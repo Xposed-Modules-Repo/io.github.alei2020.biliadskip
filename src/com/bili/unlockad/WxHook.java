@@ -49,9 +49,14 @@ public final class WxHook {
     private static boolean sLogFailed;
     private static boolean sVideoLogged;
     private static final java.util.HashSet<String> sSeenOtherBridgeTypes = new java.util.HashSet<>();
+    private static final java.util.HashSet<String> sSeenMbAdTypes = new java.util.HashSet<>();
     private static final java.util.HashSet<String> sSeenScriptPaths = new java.util.HashSet<>();
     private static final java.util.HashSet<Class<?>> sTextHookedClasses = new java.util.HashSet<>();
+    private static final java.util.HashSet<Class<?>> sBridgeHookedClasses = new java.util.HashSet<>();
+    private static final java.util.HashSet<Class<?>> sWorkerHookedClasses = new java.util.HashSet<>();
+    private static final java.util.HashSet<Class<?>> sInjectorHookedClasses = new java.util.HashSet<>();
     private static final java.util.HashSet<ClassLoader> sActiveLoaders = new java.util.HashSet<>();
+    private static volatile boolean sLiveCallbackLogged;
     private static volatile ClassLoader sBaseClassLoader;
     private static volatile boolean sAppProbeHooked = false;
     private static volatile boolean sAppLoaderLogged = false;
@@ -71,8 +76,8 @@ public final class WxHook {
         log("inject into " + procName + " (wechat appbrand)");
         loadWxConfig();
         writeWxHeartbeat("inject");
-        // 新版基础库在 app 启动早期就加载 WAGame 文本，先装文本入口钩子，避免竞态。
-        try { hookTextClassLoads(); } catch (Throwable t) { log("classloader watch fail: " + t); }
+        // 真实 ClassLoader 已在 Application 探针里取得；不再全局 hook ClassLoader.loadClass。
+        // 全局类加载钩子会让普通小程序（WebView/大量类加载）明显卡顿，且会被安装两次。
         try { hookNewScriptLoaders(cl); } catch (Throwable t) { log("new loader hook fail: " + t); }
         try { hookDirectAdConfig(cl); } catch (Throwable t) { log("direct config hook fail: " + t); }
         try { hookWorkerMessages(cl); } catch (Throwable t) { log("worker message hook fail: " + t); }
@@ -118,6 +123,9 @@ public final class WxHook {
     private static void hookWorkerMessages(ClassLoader cl) {
         try {
             Class<?> worker = XposedHelpers.findClass("com.tencent.mm.plugin.appbrand.wa", cl);
+            synchronized (sWorkerHookedClasses) {
+                if (!sWorkerHookedClasses.add(worker)) return;
+            }
             XposedBridge.hookAllMethods(worker, "postMsgToWorker", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam pm) {
@@ -171,6 +179,9 @@ public final class WxHook {
     private static void hookBridge(ClassLoader cl) {
         Class<?> bridge = XposedHelpers.findClass(
                 "com.tencent.mm.appbrand.commonjni.AppBrandJsBridgeBinding", cl);
+        synchronized (sBridgeHookedClasses) {
+            if (!sBridgeHookedClasses.add(bridge)) return;
+        }
         XposedBridge.hookAllMethods(bridge, "subscribeHandler", new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam pm) {
@@ -194,7 +205,7 @@ public final class WxHook {
                             log("videoad UpdateVideoState forced isRewarded=true raw=" + raw);
                         }
                     } else if (type.startsWith("mbAd_")) {
-                        log("bridge event " + type);
+                        if (sSeenMbAdTypes.add(type)) log("bridge event " + type);
                     } else {
                         logOtherBridgeType(type, raw);
                     }
@@ -214,20 +225,19 @@ public final class WxHook {
                         for (int ai = 0; ai < pm.args.length; ai++) {
                             if (!(pm.args[ai] instanceof String)) continue;
                             String s = (String) pm.args[ai];
-                            if (s.contains("private_openChannelsLive") && s.contains("rewardedDuration")) {
+                            // 普通小程序会高频调用 invokeCallbackHandler；这里只处理视频号直播回调，
+                            // 不再对每个字符串做 toLowerCase() 和大范围关键字扫描。
+                            if (!s.contains("private_openChannelsLive")) continue;
+                            if (s.contains("rewardedDuration")) {
                                 String t = s.replaceAll("(\"rewardedDuration\"\\s*:\\s*)\\d+", "${1}999999");
                                 if (!t.equals(s)) {
                                     pm.args[ai] = t;
-                                    s = t;
                                     log("live callback rewardedDuration forced=999999");
                                 }
                             }
-                            String low = s.toLowerCase();
-                            if (low.contains("reward") || low.contains("isended")
-                                    || low.contains("directad") || low.contains("adonclosecallback")
-                                    || low.contains("hostsettled") || low.contains("isindirectgamead")) {
-                                log("bridge callback payload: " + truncate(s, 300));
-                                break;
+                            if (!sLiveCallbackLogged) {
+                                sLiveCallbackLogged = true;
+                                log("live callback observed");
                             }
                         }
                     } catch (Throwable ignored) {
@@ -337,6 +347,9 @@ public final class WxHook {
 
     private static void hookInjector(ClassLoader cl) {
         Class<?> b3 = XposedHelpers.findClass("ps1.b3", cl);
+        synchronized (sInjectorHookedClasses) {
+            if (!sInjectorHookedClasses.add(b3)) return;
+        }
         int n = 0;
         for (Method m : b3.getDeclaredMethods()) {
             if (!"h".equals(m.getName())) continue;
@@ -349,10 +362,10 @@ public final class WxHook {
                         if (a == null || a.length < 9) return;
                         if (!(a[2] instanceof String) || !(a[6] instanceof String)) return;
                         String path = (String) a[2];
-                        if (path != null && sSeenScriptPaths.add(path)) {
+                        if (!isSdkCandidate(path)) return;
+                        if (sSeenScriptPaths.add(path)) {
                             log("inject script: " + path);
                         }
-                        if (!isSdkCandidate(path)) return;
                         String script = (String) a[6];
                         String patched = patchAdSdk(path, script);
                         if (patched != script) pm.args[6] = patched;
@@ -446,7 +459,8 @@ public final class WxHook {
                             if (pm.args == null || pm.args.length == 0
                                     || !(pm.args[0] instanceof String)) return;
                             String path = (String) pm.args[0];
-                            if (path != null) log("wxa asset read: " + path);
+                            if (!isSdkCandidate(path)) return;
+                            log("wxa asset read: " + path);
                             if (!(pm.getResult() instanceof String)) return;
                             String content = (String) pm.getResult();
                             String patched = patchAdSdk(path, content);
@@ -473,10 +487,9 @@ public final class WxHook {
                             if (pm.args == null || pm.args.length == 0
                                     || !(pm.args[0] instanceof String)) return;
                             String path = (String) pm.args[0];
-                            if (isSdkCandidate(path)) {
-                                log("commlib text read: " + path
-                                        + " reader=" + String.valueOf(pm.thisObject));
-                            }
+                            if (!isSdkCandidate(path)) return;
+                            log("commlib text read: " + path
+                                    + " reader=" + String.valueOf(pm.thisObject));
                             if (!(pm.getResult() instanceof String)) return;
                             String content = (String) pm.getResult();
                             String patched = patchAdSdk(path, content);
@@ -614,7 +627,10 @@ public final class WxHook {
         int i = path.lastIndexOf('/');
         String name = i >= 0 ? path.substring(i + 1) : path;
         for (String c : SDK_CANDIDATES) if (c.equals(name)) return true;
-        return name.toLowerCase().contains("ad") && name.endsWith(".js");
+        // 不再用泛化的 contains("ad")：lazy_load.js / download.js 等普通小程序脚本会被误判，
+        // 导致每次进入小程序都反复扫描大文件并写日志。只兜底微信官方 WA 开头的广告脚本。
+        if (!name.startsWith("WA") || !name.endsWith(".js")) return false;
+        return name.toLowerCase(java.util.Locale.ROOT).contains("ad");
     }
 
     private static String patchAdSdk(String path, String content) {

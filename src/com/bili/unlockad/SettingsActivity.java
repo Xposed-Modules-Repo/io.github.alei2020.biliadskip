@@ -2,6 +2,7 @@ package com.bili.unlockad;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -282,6 +283,10 @@ public class SettingsActivity extends Activity {
 
         // ---------- 操作卡 ----------
         LinearLayout actionCard = card(root, dp(6));
+        actionCard.addView(actionRow("\u68c0\u67e5\u66f4\u65b0", new View.OnClickListener() {
+            public void onClick(View v) { showUpdateMethodDialog(); }
+        }));
+        actionCard.addView(divider());
         actionCard.addView(actionRow("导出日志 / 反馈问题", new View.OnClickListener() {
             public void onClick(View v) {
                 startActivity(new Intent(SettingsActivity.this, FeedbackActivity.class));
@@ -497,6 +502,137 @@ public class SettingsActivity extends Activity {
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+    private void showUpdateMethodDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("\u9009\u62e9\u66f4\u65b0\u65b9\u5f0f")
+                .setItems(new String[]{
+                        "GitHub \u62c9\u53d6\u66f4\u65b0",
+                        "\u52a0 QQ \u7fa4\u66f4\u65b0"
+                }, new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        if (which == 0) checkForUpdate();
+                        else openGroupUpdate();
+                    }
+                })
+                .setNegativeButton("\u53d6\u6d88", null)
+                .show();
+    }
+
+    private void openGroupUpdate() {
+        final String group = FEEDBACK_GROUP;
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("qq_group", group));
+            toast("\u7fa4\u53f7\u5df2\u590d\u5236\uff1a" + group);
+        } catch (Throwable ignored) { }
+
+        try {
+            Intent qq = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                    "https://qm.qq.com/q/yrFSpFeCFW"));
+            qq.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(qq);
+            return;
+        } catch (Throwable ignored) { }
+
+        try {
+            Intent qq = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("mqq://"));
+            startActivity(qq);
+            return;
+        } catch (Throwable ignored) { }
+
+        new AlertDialog.Builder(this)
+                .setTitle("\u52a0\u7fa4\u66f4\u65b0")
+                .setMessage("\u672a\u627e\u5230 QQ\u3002\u7fa4\u53f7\uff1a" + group
+                        + "\n\u65b0\u7248\u672c\u4f1a\u53d1\u5230\u7fa4\u6587\u4ef6\uff0c"
+                        + "\u8bf7\u6253\u5f00 QQ \u641c\u7d22\u7fa4\u53f7\u52a0\u7fa4\u3002")
+                .setPositiveButton("\u77e5\u9053\u4e86", null)
+                .show();
+    }
+
+    private void showUpdateError(String msg) {
+        new AlertDialog.Builder(this)
+                .setTitle("\u68c0\u67e5\u66f4\u65b0\u5931\u8d25")
+                .setMessage(msg + "\n\n\u6ca1\u6709\u79d1\u5b66\u4e0a\u7f51\u65f6\uff0c"
+                        + "\u53ef\u4ee5\u6539\u7528 QQ \u7fa4\u66f4\u65b0\u3002")
+                .setPositiveButton("\u52a0\u7fa4\u66f4\u65b0", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        openGroupUpdate();
+                    }
+                })
+                .setNegativeButton("\u77e5\u9053\u4e86", null)
+                .show();
+    }
+
+    private void checkForUpdate() {
+        final ProgressDialog pd = new ProgressDialog(this);
+        pd.setMessage("\u6b63\u5728\u68c0\u67e5\u66f4\u65b0...");
+        pd.setCancelable(false);
+        pd.show();
+        UpdateManager.check(this, new UpdateManager.Listener() {
+            public void onChecking() { }
+            public void onNoUpdate(String latest) {
+                pd.dismiss();
+
+                toast("\u5df2\u662f\u6700\u65b0\u7248\u672c v" + latest);
+            }
+            public void onUpdate(final UpdateManager.Release r) {
+                pd.dismiss();
+                showUpdateDialog(r);
+            }
+            public void onError(String msg) {
+                pd.dismiss();
+                showUpdateError(msg);
+            }
+            public void onProgress(int percent, long done, long total) { }
+            public void onDownloaded(File file) { }
+        });
+    }
+
+    private void showUpdateDialog(final UpdateManager.Release r) {
+        String notes = r.notes == null ? "" : r.notes.trim();
+        if (notes.length() > 2000) notes = notes.substring(0, 2000) + "...";
+        String msg = notes.isEmpty()
+                ? "\u662f\u5426\u4e0b\u8f7d\u5e76\u5b89\u88c5\uff1f"
+                : notes + "\n\n\u662f\u5426\u4e0b\u8f7d\u5e76\u5b89\u88c5\uff1f";
+        new AlertDialog.Builder(this)
+                .setTitle("\u53d1\u73b0\u65b0\u7248\u672c v" + r.version)
+                .setMessage(msg)
+                .setPositiveButton("\u4e0b\u8f7d\u66f4\u65b0",
+                        new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                downloadUpdate(r);
+                            }
+                        })
+                .setNegativeButton("\u53d6\u6d88", null)
+                .show();
+    }
+
+    private void downloadUpdate(final UpdateManager.Release r) {
+        final ProgressDialog pd = new ProgressDialog(this);
+        pd.setTitle("\u6b63\u5728\u4e0b\u8f7d\u66f4\u65b0");
+        pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        pd.setMax(100);
+        pd.setCancelable(false);
+        pd.show();
+        UpdateManager.download(this, r, new UpdateManager.Listener() {
+            public void onChecking() { }
+            public void onNoUpdate(String latest) { }
+            public void onUpdate(UpdateManager.Release release) { }
+            public void onProgress(int percent, long done, long total) {
+                if (percent >= 0) pd.setProgress(percent);
+            }
+            public void onDownloaded(File file) {
+                pd.dismiss();
+                UpdateManager.install(SettingsActivity.this, file);
+            }
+            public void onError(String msg) {
+                pd.dismiss();
+                toast("\u4e0b\u8f7d\u5931\u8d25: " + msg);
+            }
+        });
+    }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
