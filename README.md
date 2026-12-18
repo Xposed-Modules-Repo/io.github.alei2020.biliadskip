@@ -2,14 +2,14 @@
 
 自动跳过 **B站（哔哩哔哩）** 与 **微信小程序 / 小游戏** 的开屏、激励视频、试玩和直播广告；跳过广告照样拿奖励。
 
-![version](https://img.shields.io/badge/version-v2.5.18-ff69b4)
+![version](https://img.shields.io/badge/version-v2.5.21-ff69b4)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)
 ![LSPosed](https://img.shields.io/badge/LSPosed-root%20required-4a90e2)
 
 [下载 APK](https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk) · [版本核对与安装](版本核对与安装.md) · [更新日志](CHANGELOG.md) · [问题反馈](#反馈)
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/banner-v2.5.18.png" alt="跳广告拿奖励 v2.5.18" width="100%">
+  <img src="https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/banner-v2.5.21.png" alt="跳广告拿奖励 v2.5.21" width="100%">
 </p>
 
 ## 支持场景
@@ -25,17 +25,19 @@
 
 > 微信风控较严格：普通激励视频建议点开后 **3~5 秒**再关闭，不要连续快速点广告。
 
+> 部分小游戏会使用自身的广告完成时长或服务端校验；这类限制不属于通用模块的广告跳过逻辑，具体以游戏实际行为为准。
+
 ## 界面预览
 
 | 设置页 | 信息卡 |
 | --- | --- |
-| ![设置页](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/settings-v2.5.18.png) | ![信息卡](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/info-v2.5.18.png) |
+| ![设置页](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/settings-v2.5.21.png) | ![信息卡](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/info-v2.5.21.png) |
 
 ## 当前实测环境
 
 | 项目 | 版本 |
 |---|---|
-| 模块 | v2.5.18（versionCode 69） |
+| 模块 | v2.5.21（versionCode 72） |
 | B站 | 9.21.0（9.23.x 尚未实测） |
 | 微信 | 8.0.81 / versionCode 3240 |
 | 小程序基础库 | commLib 1688 / WAVersion 3.18.2 |
@@ -64,6 +66,8 @@ https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.
 3. 作用域勾选 **哔哩哔哩** 和 **微信**
 4. 强停 B站 / 微信，或重启手机一次
 
+应用内更新：设置页 → 检查更新；支持 GitHub 拉取更新和加 QQ 群更新两种方式。
+
 ## 权限说明
 
 | 权限 | 用途 |
@@ -75,14 +79,13 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。详细说明见 [版本核对与安装.md](版本核对与安装.md)。
 
-## v2.5.18 更新摘要
+## v2.5.21 更新摘要
 
-- 修复微信更新后旧广告钩子全部不生效
-- 重做 Tinker 真实 ClassLoader 适配，启动时重新安装整套微信 hook
-- 覆盖普通激励视频、直玩广告、视频号直播广告
-- 日志新增 `active app classloader=...` 和 `reader=PkgReader[1688] [3.18.2]`
+- 修复普通小程序卡顿：移除全局 ClassLoader hook、收紧广告 SDK 判断、减少重复日志和扫描
+- 设置页新增「检查更新」，支持 GitHub 拉取更新和加 QQ 群更新
+- GitHub 检查失败时提供加群更新入口
 
-完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.18.md](release_notes_v2.5.18.md)。
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.21.md](release_notes_v2.5.21.md)。
 
 ## 常见问题
 
@@ -101,7 +104,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 ### B站 9.23.0 可以用吗？
 
-v2.5.18 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
+v2.5.21 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
 
 ## 反馈
 
@@ -115,7 +118,7 @@ v2.5.18 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 
 - [版本核对与安装](版本核对与安装.md)
 - [更新日志](CHANGELOG.md)
-- [v2.5.18 发布说明](release_notes_v2.5.18.md)
+- [v2.5.18 发布说明](release_notes_v2.5.21.md)
 
 ## 作者
 
