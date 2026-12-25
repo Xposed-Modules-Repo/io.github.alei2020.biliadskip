@@ -887,12 +887,14 @@ public class SettingsActivity extends Activity {
                 + "log_file=" + (swLog.isChecked() ? "1" : "0") + "\n";
     }
 
-    /** 读心跳文件，判断模块是否真的在运行（同时检测 B站 + 微信小程序） */
+    /** 读心跳文件，判断模块是否真的在运行（同时检测 B站 + 微信 + 抖音） */
     private void checkHeartbeat() {
         String[] bili = readHeartbeat("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_heartbeat.conf");
         String[] wx = readHeartbeat("/sdcard/Android/media/com.tencent.mm/bili_unlockad_wx_heartbeat.conf");
+        String[] dy = readHeartbeat("/sdcard/Android/media/com.ss.android.ugc.aweme/bili_unlockad_dy_heartbeat.conf");
         long biliTs = parseTs(bili);
         long wxTs = parseTs(wx);
+        long dyTs = parseTs(dy);
         long now = System.currentTimeMillis();
 
         if (biliTs > 0 && (now - biliTs) <= 5 * 60000L) {
@@ -905,14 +907,19 @@ public class SettingsActivity extends Activity {
                     "模块运行中 · " + modeText(wx[1]) + " · 更新于 " + ago(wxTs));
             return;
         }
+        if (dyTs > 0 && (now - dyTs) <= 5 * 60000L) {
+            setStatus(true, "已生效 · 抖音小游戏",
+                    "模块运行中 · " + modeText(dy[1]) + " · 更新于 " + ago(dyTs));
+            return;
+        }
 
-        if (biliTs > 0 || wxTs > 0) {
-            long latest = Math.max(biliTs, wxTs);
+        if (biliTs > 0 || wxTs > 0 || dyTs > 0) {
+            long latest = Math.max(biliTs, Math.max(wxTs, dyTs));
             setStatus(false, "模块未运行",
-                    "上次心跳 " + ago(latest) + " —— 重新打开 B站 / 微信小程序 即可恢复");
+                    "上次心跳 " + ago(latest) + " —— 重新打开 B站 / 微信小程序 / 抖音小游戏 即可恢复");
         } else {
             setStatus(false, "还没检测到运行",
-                    "打开一次 B站 或微信小程序 即可自动检测；若都打开过仍是这样，重启手机一次");
+                    "打开一次 B站、微信小程序 或抖音小游戏 即可自动检测；若都打开过仍是这样，重启手机一次");
         }
     }
 
@@ -947,7 +954,9 @@ public class SettingsActivity extends Activity {
     }
 
     private String modeText(String mode) {
-        return "aggressive".equals(mode) ? "全自动" : "保守";
+        if ("aggressive".equals(mode)) return "全自动";
+        if ("generic".equals(mode)) return "通用";
+        return "保守";
     }
 
     private String ago(long ts) {
