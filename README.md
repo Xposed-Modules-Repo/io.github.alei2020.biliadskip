@@ -2,7 +2,7 @@
 
 自动跳过 **B站（哔哩哔哩）**、**微信小程序 / 小游戏** 与 **抖音小游戏** 的开屏、激励视频、试玩、直播和浏览型广告；跳过广告照样拿奖励。
 
-![version](https://img.shields.io/badge/version-v2.5.34-ff69b4)
+![version](https://img.shields.io/badge/version-v2.5.27-ff69b4)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)
 ![LSPosed](https://img.shields.io/badge/LSPosed-root%20required-4a90e2)
 
@@ -41,7 +41,7 @@
 
 | 项目 | 版本 |
 |---|---|
-| 模块 | v2.5.34（versionCode 85） |
+| 模块 | v2.5.27（versionCode 78） |
 | B站 | 9.21.0（9.23.x 尚未实测） |
 | 微信 | 8.0.81 / versionCode 3240 |
 | 抖音 | 41.8.0 / versionCode 410800（小游戏实测） |
@@ -84,7 +84,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。详细说明见 [版本核对与安装.md](版本核对与安装.md)。
 
-## v2.5.34 更新摘要
+## v2.5.27 更新摘要
 
 - 修复抖音小游戏连续看广告后暂停/卡死
 - 抖音小游戏改为 Fragment 完成流程，隐藏广告界面并补齐奖励状态
@@ -92,7 +92,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 - 抖音小游戏加入心跳检测
 - 保留微信浏览型广告修复、权限强检和原有 B站/微信能力
 
-完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.34.md](release_notes_v2.5.34.md)。
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.27.md](release_notes_v2.5.27.md)。
 
 ## 常见问题
 
@@ -111,7 +111,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 ### B站 9.23.0 可以用吗？
 
-v2.5.34 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
+v2.5.27 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
 
 ## 反馈
 
@@ -125,7 +125,7 @@ v2.5.34 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 
 - [版本核对与安装](版本核对与安装.md)
 - [更新日志](CHANGELOG.md)
-- [v2.5.34 发布说明](release_notes_v2.5.34.md)
+- [v2.5.27 发布说明](release_notes_v2.5.27.md)
 
 ## 致谢
 
