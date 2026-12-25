@@ -137,7 +137,7 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                     }
                     log("doux fragment trigger " + className);
                     hideAdView(self);
-                    new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
                         public void run() {
                             try {
                                 if (lynx) {
@@ -167,7 +167,7 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                                 log("doux fragment complete fail " + className + ": " + t);
                             }
                         }
-                    }, 180);
+                    });
                 }
             };
             XposedBridge.hookAllMethods(cls, "onViewCreated", trigger);
