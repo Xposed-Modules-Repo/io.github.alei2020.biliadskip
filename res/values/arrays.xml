@@ -4,5 +4,6 @@
     <string-array name="xposed_scope">
         <item>tv.danmaku.bili</item>
         <item>com.tencent.mm</item>
+        <item>com.ss.android.ugc.aweme</item>
     </string-array>
 </resources>

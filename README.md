@@ -1,15 +1,15 @@
 # 跳广告拿奖励（AdSkip）
 
-自动跳过 **B站（哔哩哔哩）** 与 **微信小程序 / 小游戏** 的开屏、激励视频、试玩和直播广告；跳过广告照样拿奖励。
+自动跳过 **B站（哔哩哔哩）**、**微信小程序 / 小游戏** 与 **抖音小游戏** 的开屏、激励视频、试玩、直播和浏览型广告；跳过广告照样拿奖励。
 
-![version](https://img.shields.io/badge/version-v2.5.21-ff69b4)
+![version](https://img.shields.io/badge/version-v2.5.26-ff69b4)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)
 ![LSPosed](https://img.shields.io/badge/LSPosed-root%20required-4a90e2)
 
 [下载 APK](https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk) · [版本核对与安装](版本核对与安装.md) · [更新日志](CHANGELOG.md) · [问题反馈](#反馈)
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/banner-v2.5.21.png" alt="跳广告拿奖励 v2.5.21" width="100%">
+  <img src="https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/banner-v2.5.26.png" alt="跳广告拿奖励 v2.5.26" width="100%">
 </p>
 
 ## 支持场景
@@ -22,8 +22,12 @@
 | 微信 | 普通激励视频 | 关闭广告后照样发奖（建议等 3~5 秒） |
 | 微信 | 直玩广告 | 倒计时改为 1 秒 |
 | 微信 | 视频号直播广告 | 跳过直播间，直接成功回调发奖（v2.5.18） |
+| 微信 | 浏览型激励广告（读秒） | `WAAppAd` / `WAGameAd` 浏览时长压为 0（v2.5.22） |
+| 抖音 | 小游戏 / 小程序激励视频 | 直接跳过并回调完成、发奖（41.8.0 实测） |
 
 > 微信风控较严格：普通激励视频建议点开后 **3~5 秒**再关闭，不要连续快速点广告。
+
+> 「激进模式」只影响 B站；微信和抖音使用各自固定逻辑，不受这个开关控制。
 
 > 部分小游戏会使用自身的广告完成时长或服务端校验；这类限制不属于通用模块的广告跳过逻辑，具体以游戏实际行为为准。
 
@@ -31,15 +35,16 @@
 
 | 设置页 | 信息卡 |
 | --- | --- |
-| ![设置页](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/settings-v2.5.21.png) | ![信息卡](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/info-v2.5.21.png) |
+| ![设置页](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/settings-v2.5.26.png) | ![信息卡](https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/info-v2.5.26.png) |
 
 ## 当前实测环境
 
 | 项目 | 版本 |
 |---|---|
-| 模块 | v2.5.21（versionCode 72） |
+| 模块 | v2.5.26（versionCode 77） |
 | B站 | 9.21.0（9.23.x 尚未实测） |
 | 微信 | 8.0.81 / versionCode 3240 |
+| 抖音 | 41.8.0 / versionCode 410800（小游戏实测） |
 | 小程序基础库 | commLib 1688 / WAVersion 3.18.2 |
 | 系统 / 框架 | Android 17 / LSPosed 2.2.1 |
 
@@ -63,8 +68,8 @@ https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.
 
 1. 手机已 root（KernelSU / Magisk / APatch），并安装、启用 LSPosed
 2. 安装 APK，LSPosed 中启用 **跳广告拿奖励**
-3. 作用域勾选 **哔哩哔哩** 和 **微信**
-4. 强停 B站 / 微信，或重启手机一次
+3. 作用域勾选 **哔哩哔哩**、**微信** 和 **抖音**
+4. 强停 B站 / 微信 / 抖音，或重启手机一次
 
 应用内更新：设置页 → 检查更新；支持 GitHub 拉取更新和加 QQ 群更新两种方式。
 
@@ -79,13 +84,14 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。详细说明见 [版本核对与安装.md](版本核对与安装.md)。
 
-## v2.5.21 更新摘要
+## v2.5.26 更新摘要
 
-- 修复普通小程序卡顿：移除全局 ClassLoader hook、收紧广告 SDK 判断、减少重复日志和扫描
-- 设置页新增「检查更新」，支持 GitHub 拉取更新和加 QQ 群更新
-- GitHub 检查失败时提供加群更新入口
+- 新增抖音小游戏 / 小程序激励视频跳过与奖励回调
+- 修复微信浏览型激励广告倒计时（`WAAppAd` / `WAGameAd`）
+- 设置页加入所有文件访问权限强检
+- 继续支持 B站和微信，并保留 v2.5.21 的更新检查与性能修复
 
-完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.21.md](release_notes_v2.5.21.md)。
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.26.md](release_notes_v2.5.26.md)。
 
 ## 常见问题
 
@@ -104,7 +110,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 ### B站 9.23.0 可以用吗？
 
-v2.5.21 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
+v2.5.26 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
 
 ## 反馈
 
@@ -118,7 +124,18 @@ v2.5.21 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 
 - [版本核对与安装](版本核对与安装.md)
 - [更新日志](CHANGELOG.md)
-- [v2.5.18 发布说明](release_notes_v2.5.21.md)
+- [v2.5.26 发布说明](release_notes_v2.5.26.md)
+
+## 致谢
+
+本项目参考或使用了以下开源项目和作者的思路 / 代码：
+
+- **[NukeApp-OSS](https://github.com/dartcv/NukeApp-OSS)**：抖音小游戏奖励广告跳过思路，以及 `AdApiServiceImpl` 奖励回调拦截实现（本项目参考了从 NukeApp-OSS 提取的「激励视频跳过」模块）。
+- **DouX（`com.shijiuyyds.doux`）作者**：抖音原生 / Lynx 奖励广告 Fragment 适配与关闭回调思路。
+- **LSPosed / Xposed API**：模块运行框架与 Hook API。
+- 感谢提供微信浏览型激励广告倒计时修复思路的用户。
+
+以上项目仅作为技术参考；本项目不包含它们的收费 / 授权、评论、下载、消息、MCP 等其它功能。
 
 ## 作者
 

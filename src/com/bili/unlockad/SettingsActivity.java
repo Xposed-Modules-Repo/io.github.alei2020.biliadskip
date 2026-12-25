@@ -4,6 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.Settings;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -50,12 +55,11 @@ public class SettingsActivity extends Activity {
     private SeekBar sbDelay;
     private TextView tvDelay, tvStatusTitle, tvStatusDesc, tvStatusIcon, tvModeHint;
     private TextView tvStatScene, tvStatHit, tvStatDetail;
-    private TextView tvLogBox;
-    private LogScrollView logScroll;
     private FrameLayout statusCard;
     private boolean rootOk = false;
     /** 正在按配置刷新界面时，不要触发自动保存 */
     private boolean loading = false;
+    private boolean permissionDialogShowing = false;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final Runnable autoSaveTask = new Runnable() {
         public void run() { doSave(true); }
@@ -161,7 +165,7 @@ public class SettingsActivity extends Activity {
         settingCard.addView(setTitle);
 
         swSplash = addSwitchRow(settingCard, "跳过开屏广告", "从图标点开直接进主页", true);
-        swAggressive = addSwitchRow(settingCard, "激进模式", "全自动：广告不播直接发奖（可能被风控）", true);
+        swAggressive = addSwitchRow(settingCard, "激进模式（仅 B站）", "仅 B站：广告不播直接发奖（可能被风控）", true);
         // 动态模式提示
         tvModeHint = new TextView(this);
         tvModeHint.setTextSize(12);
@@ -228,61 +232,9 @@ public class SettingsActivity extends Activity {
         wxRiskHint.setText("微信风控较严格：点开激励视频后建议等 3~5 秒再关闭，较稳；不要连续快速点广告。");
         settingCard.addView(wxRiskHint);
 
-        // ---------- 运行日志卡 ----------
-        LinearLayout logCard = card(root, dp(12));
-        LinearLayout logHead = new LinearLayout(this);
-        logHead.setOrientation(LinearLayout.HORIZONTAL);
-        logHead.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView logTitle = sectionTitle("运行日志（最近 60 行）");
-        logHead.addView(logTitle, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView btnCopyLog = new TextView(this);
-        btnCopyLog.setText("复制");
-        btnCopyLog.setTextSize(12);
-        btnCopyLog.setTextColor(ACCENT);
-        btnCopyLog.setPadding(dp(10), dp(2), dp(2), dp(8));
-        btnCopyLog.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                try {
-                    String txt = tvLogBox.getText().toString();
-                    android.content.ClipboardManager cm =
-                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("bili_log", txt));
-                    toast("日志已复制到剪贴板");
-                } catch (Throwable t) {
-                    toast("复制失败");
-                }
-            }
-        });
-        logHead.addView(btnCopyLog);
-        logCard.addView(logHead);
-
-        tvLogBox = new TextView(this);
-        tvLogBox.setTextSize(10);
-        tvLogBox.setTextColor(0xFF55555A);
-        tvLogBox.setTypeface(android.graphics.Typeface.MONOSPACE);
-        tvLogBox.setBackground(roundRect(0xFFF7F7FA, dp(12)));
-        tvLogBox.setPadding(dp(10), dp(10), dp(10), dp(10));
-        tvLogBox.setTextIsSelectable(true);      // 长按可选中复制
-        LogScrollView lsv = new LogScrollView(this);
-        lsv.addView(tvLogBox);
-        logScroll = lsv;
-        LinearLayout.LayoutParams lsvLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(200));
-        lsv.setLayoutParams(lsvLp);
-        logCard.addView(lsv);
-
-        TextView logHint = new TextView(this);
-        logHint.setTextSize(11);
-        logHint.setTextColor(SUB);
-        logHint.setPadding(0, dp(6), 0, 0);
-        logHint.setText("来自 B站 / 微信小程序进程的实时日志 · 自动刷新（文件有变化才更新）");
-        logCard.addView(logHint);
-
         // ---------- 操作卡 ----------
         LinearLayout actionCard = card(root, dp(6));
+        actionCard.addView(sectionTitle("更多"));
         actionCard.addView(actionRow("\u68c0\u67e5\u66f4\u65b0", new View.OnClickListener() {
             public void onClick(View v) { showUpdateMethodDialog(); }
         }));
@@ -330,20 +282,24 @@ public class SettingsActivity extends Activity {
                         .show();
             }
         }));
-        actionCard.addView(divider());
-        actionCard.addView(actionRow("问题反馈 QQ 群：" + FEEDBACK_GROUP + "（点击复制）",
-                new View.OnClickListener() {
+
+        TextView githubLink = new TextView(this);
+        githubLink.setText("GitHub 项目主页 · 欢迎点个 Star");
+        githubLink.setTextSize(13);
+        githubLink.setTextColor(ACCENT);
+        githubLink.setGravity(Gravity.CENTER);
+        githubLink.setPadding(0, dp(16), 0, dp(4));
+        githubLink.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 try {
-                    android.content.ClipboardManager cm =
-                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("qq_group", FEEDBACK_GROUP));
-                    toast("群号已复制，打开 QQ 搜索加入");
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/alei2020/BiliAdSkip")));
                 } catch (Throwable t) {
-                    toast("复制失败");
+                    toast("未找到浏览器");
                 }
             }
-        }));
+        });
+        root.addView(githubLink);
 
         // 底部按钮已移除（自动刷新 + 使用说明已覆盖其功能）
         setContentView(sc);
@@ -351,7 +307,6 @@ public class SettingsActivity extends Activity {
         updateModeHint(true);
         loadConf();
         checkHeartbeat();
-        loadRunLog();
     }
 
     // ---------------- UI 小工具 ----------------
@@ -446,14 +401,27 @@ public class SettingsActivity extends Activity {
         return sw;
     }
 
-    private TextView actionRow(String text, View.OnClickListener l) {
+    private LinearLayout actionRow(String text, View.OnClickListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(14), 0, dp(14));
+        row.setOnClickListener(l);
+
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(16);
         tv.setTextColor(TEXT);
-        tv.setPadding(0, dp(16), 0, dp(16));
-        tv.setOnClickListener(l);
-        return tv;
+        row.addView(tv, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextSize(22);
+        arrow.setTextColor(SUB);
+        arrow.setGravity(Gravity.CENTER);
+        row.addView(arrow);
+        return row;
     }
 
     private View divider() {
@@ -639,41 +607,25 @@ public class SettingsActivity extends Activity {
     // ---------------- 逻辑 ----------------
 
     // ---------------- 自动刷新 ----------------
-    private long lastLogSize = -1, lastLogMod = -1, lastStatsMod = -1;
-    private long lastWxLogSize = -1, lastWxLogMod = -1, lastWxStatsMod = -1;
+    private long lastStatsMod = -1, lastWxStatsMod = -1;
     private boolean autoRefreshOn = false;
 
     private final Runnable autoRefresh = new Runnable() {
         public void run() {
             if (!autoRefreshOn) return;
             try {
-                File log = new File("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log");
                 File stats = new File("/sdcard/Android/media/tv.danmaku.bili/bili_stats.conf");
-                File wxLog = new File("/sdcard/Android/media/com.tencent.mm/bili_unlockad_wx.log");
                 File wxStats = new File("/sdcard/Android/media/com.tencent.mm/bili_wx_stats.conf");
-                boolean needLog = false, needStats = false;
-                if (log.exists()) {
-                    long sz = log.length(), md = log.lastModified();
-                    if (sz != lastLogSize || md != lastLogMod) {
-                        lastLogSize = sz; lastLogMod = md; needLog = true;
-                    }
-                }
+                boolean needStats = false;
                 if (stats.exists()) {
                     long md = stats.lastModified();
                     if (md != lastStatsMod) { lastStatsMod = md; needStats = true; }
-                }
-                if (wxLog.exists()) {
-                    long sz = wxLog.length(), md = wxLog.lastModified();
-                    if (sz != lastWxLogSize || md != lastWxLogMod) {
-                        lastWxLogSize = sz; lastWxLogMod = md; needLog = true;
-                    }
                 }
                 if (wxStats.exists()) {
                     long md = wxStats.lastModified();
                     if (md != lastWxStatsMod) { lastWxStatsMod = md; needStats = true; }
                 }
-                if (needLog) { loadRunLog(); }
-                if (needLog || needStats) { refreshStats(); checkHeartbeat(); }
+                if (needStats) { refreshStats(); checkHeartbeat(); }
             } catch (Throwable ignored) {
             }
             uiHandler.postDelayed(this, 2000);
@@ -683,8 +635,57 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        checkAllFilesPermission();
         autoRefreshOn = true;
         uiHandler.postDelayed(autoRefresh, 1500);
+    }
+
+    private boolean hasAllFilesPermission() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void checkAllFilesPermission() {
+        if (hasAllFilesPermission() || permissionDialogShowing) return;
+        permissionDialogShowing = true;
+        new AlertDialog.Builder(this)
+                .setTitle("\u9700\u8981\u6240\u6709\u6587\u4ef6\u8bbf\u95ee\u6743\u9650")
+                .setMessage("\u6a21\u5757\u72b6\u6001\u3001\u65e5\u5fd7\u8bfb\u53d6\u548c\u8bbe\u7f6e\u4fdd\u5b58\u9700\u8981\u201c\u6240\u6709\u6587\u4ef6\u8bbf\u95ee\u6743\u9650\u201d\u3002\n\n\u8bf7\u6388\u6743\u540e\u518d\u4f7f\u7528\u3002")
+                .setCancelable(false)
+                .setPositiveButton("\u53bb\u6388\u6743", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        permissionDialogShowing = false;
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            try {
+                                startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        Uri.parse("package:" + getPackageName())));
+                            } catch (Throwable t) {
+                                try {
+                                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.parse("package:" + getPackageName())));
+                                } catch (Throwable ignored) { }
+                            }
+                        } else {
+                            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1001);
+                        }
+                    }
+                })
+                .setNegativeButton("\u9000\u51fa", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        permissionDialogShowing = false;
+                        finish();
+                    }
+                })
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1001) checkAllFilesPermission();
     }
 
     @Override
@@ -829,7 +830,7 @@ public class SettingsActivity extends Activity {
         if (tvModeHint == null) return;
         if (aggressive) {
             tvModeHint.setTextColor(0xFFE07000);
-            tvModeHint.setText("当前：全自动模式 —— 广告不播直接发奖，可能触发 B站 风控");
+            tvModeHint.setText("当前：全自动模式（仅 B站）—— 广告不播直接发奖，可能触发 B站 风控");
         } else {
             tvModeHint.setTextColor(0xFF34A853);
             tvModeHint.setText("当前：保守模式 —— 广告需手动退出，退出后照样发奖（更安全）");
@@ -954,81 +955,11 @@ public class SettingsActivity extends Activity {
         return min <= 0 ? "刚刚" : (min + " 分钟前");
     }
 
-    /** 读 media 目录里的镜像日志，B站 + 微信合并显示 */
-    private void loadRunLog() {
-        if (tvLogBox == null) return;
-        StringBuilder out = new StringBuilder();
-        String bili = readTail("/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log", 50);
-        String wx = readTail("/sdcard/Android/media/com.tencent.mm/bili_unlockad_wx.log", 30);
-        if (bili != null && !bili.isEmpty()) {
-            out.append("── B站 ──\n").append(bili);
-        }
-        if (wx != null && !wx.isEmpty()) {
-            if (out.length() > 0) out.append("\n");
-            out.append("── 微信小程序 ──\n").append(wx);
-        }
-        tvLogBox.setText(out.length() == 0
-                ? "（暂无日志）\n打开 B站 或微信小程序 并触发一次广告后，这里会显示实时记录"
-                : out.toString());
-        if (logScroll != null) {
-            final LogScrollView sc = logScroll;
-            sc.post(new Runnable() {
-                public void run() { sc.fullScroll(android.view.View.FOCUS_DOWN); }
-            });
-        }
-    }
-
-    /** 读文件最后 n 行 */
-    private String readTail(String path, int n) {
-        try {
-            File f = new File(path);
-            if (!f.exists()) return "";
-            java.util.LinkedList<String> tail = new java.util.LinkedList<String>();
-            BufferedReader br = new BufferedReader(new java.io.FileReader(f));
-            String line;
-            while ((line = br.readLine()) != null) {
-                tail.addLast(line);
-                if (tail.size() > n) tail.removeFirst();
-            }
-            br.close();
-            StringBuilder sb = new StringBuilder();
-            for (String l : tail) sb.append(l).append('\n');
-            return sb.toString();
-        } catch (Throwable t) {
-            return "";
-        }
-    }
-
-    /** 可滚动的日志容器 */
-    /** 日志容器：自身可滑动，拖动时不把手势让给外层 ScrollView */
-    static class LogScrollView extends android.widget.ScrollView {
-        LogScrollView(android.content.Context c) {
-            super(c);
-            setVerticalScrollBarEnabled(true);
-            setScrollbarFadingEnabled(false);
-        }
-        @Override
-        public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
-            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-            return super.onInterceptTouchEvent(ev);
-        }
-        @Override
-        public boolean onTouchEvent(android.view.MotionEvent ev) {
-            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-            return super.onTouchEvent(ev);
-        }
-        @Override
-        protected void onMeasure(int w, int h) {
-            super.onMeasure(w, h);
-        }
-    }
-
     /** 重新读取设备上的配置并刷新界面（配置被外部改动时用） */
     private void reloadUi() {
         loadConf();
         checkHeartbeat();
         refreshStats();
-        loadRunLog();
         uiHandler.postDelayed(new Runnable() {
             public void run() {
                 toast("已刷新：配置与拦截统计已重新读取");
@@ -1158,7 +1089,7 @@ public class SettingsActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("使用说明 · v" + appVersionName())
                 .setMessage("【安装】\n"
-                        + "1. LSPosed 里启用本模块，作用域勾「哔哩哔哩」和「微信」\n"
+                        + "1. LSPosed 里启用本模块，作用域勾「哔哩哔哩」「微信」「抖音」\n"
                         + "2. 重启手机（或软重启 zygote）\n"
                         + "3. 首次保存配置/查看日志时，给「所有文件访问权限」\n\n"
                         + "【日常使用】\n"
@@ -1169,16 +1100,18 @@ public class SettingsActivity extends Activity {
                         + "【支持场景】\n"
                         + "· B站：开屏 / 激励 / 小游戏 / 短剧 / 小说\n"
                         + "· 微信小程序/小游戏：开屏 / 激励视频 / 试玩\n"
+                        + "· 抖音小游戏：激励视频 / 原生 / Lynx 奖励广告\n"
                         + "· 微信视频广告：手动关闭后照发奖励\n\n"
                         + "【不生效怎么办】\n"
-                        + "1. 只启用本模块，作用域勾哔哩哔哩 + 微信\n"
+                        + "1. 只启用本模块，作用域勾哔哩哔哩 + 微信 + 抖音\n"
                         + "2. 点设置页「结束微信所有后台进程」强停微信，或完整重启手机\n"
                         + "3. 仍不生效：到微信官网（weixin.qq.com）下载最新版微信，"
                         + "覆盖安装（保留聊天记录）后再重启手机\n"
                         + "4. 还不行：导出日志，加入问题反馈群 " + FEEDBACK_GROUP + "\n\n"
                         + "【两种模式】\n"
-                        + "· 全自动（激进）：更省事，可能触发风控\n"
-                        + "· 保守：广告手动退出，也会照常发奖\n\n"
+                        + "· 全自动（激进，仅 B站）：更省事，可能触发风控\n"
+                        + "· 保守：广告手动退出，也会照常发奖\n"
+                        + "· 微信 / 抖音使用各自固定逻辑，不受此开关影响\n\n"
                         + "作者：玩了个机儿（酷安同名）\n"
                         + "GitHub：github.com/alei2020/BiliAdSkip\n"
                         + "问题反馈 QQ 群：" + FEEDBACK_GROUP)

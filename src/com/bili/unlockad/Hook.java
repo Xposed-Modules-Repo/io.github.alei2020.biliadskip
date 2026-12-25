@@ -93,6 +93,14 @@ public class Hook implements IXposedHookLoadPackage {
             }
             return;
         }
+        if ("com.ss.android.ugc.aweme".equals(lp.packageName)) {
+            try {
+                new DouyinHook().handleLoadPackage(lp);
+            } catch (Throwable t) {
+                XposedBridge.log("[BiliAdSkip/dy] hook fail: " + t);
+            }
+            return;
+        }
         if (!TARGET.equals(lp.packageName)) return;
         sCl = lp.classLoader;
         loadConfig();

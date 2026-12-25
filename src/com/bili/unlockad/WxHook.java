@@ -637,6 +637,7 @@ public final class WxHook {
         try {
             content = patchDirectAd(path, content);
             content = patchLiveAd(path, content);
+            content = patchBrowseRewardTime(path, content);
             Matcher m = Pattern.compile("(" + ID + ")=\"PLAYABLE_FIRST_FRAME_READY\"").matcher(content);
             if (!m.find()) {
                 log("patch skipped (no PLAYABLE_FIRST_FRAME_READY) path=" + path);
@@ -751,6 +752,47 @@ public final class WxHook {
             log("direct worker rewardedTime=1 patched path=" + path);
         }
         return patched;
+    }
+
+    private static String patchBrowseRewardTime(String path, String content) {
+        try {
+            if (!"WAAppAd.js".equals(path) && !"WAGameAd.js".equals(path)) return content;
+            final String marker = "widget_gray_reward_page_channels_feed_countdown";
+            Matcher fn = Pattern.compile("(" + ID + ")=function\\(\\)\\{").matcher(content);
+            int count = 0;
+            while (fn.find()) {
+                int brace = fn.end() - 1;
+                int depth = 0, end = -1;
+                char inStr = 0;
+                boolean esc = false;
+                for (int i = brace; i < content.length(); i++) {
+                    char c = content.charAt(i);
+                    if (esc) { esc = false; continue; }
+                    if (c == '\\') { esc = true; continue; }
+                    if (inStr != 0) {
+                        if (c == inStr) inStr = 0;
+                        continue;
+                    }
+                    if (c == '"' || c == '\'' || c == '`') { inStr = c; continue; }
+                    if (c == '{') depth++;
+                    else if (c == '}') {
+                        depth--;
+                        if (depth == 0) { end = i; break; }
+                    }
+                }
+                if (end < 0) continue;
+                String body = content.substring(brace + 1, end);
+                if (!body.contains(marker) || !body.contains("return 15")) continue;
+                content = content.substring(0, brace + 1) + "return 0;" + content.substring(end);
+                count++;
+                log("browse reward time patched path=" + path + " fn=" + fn.group(1)
+                        + " from=" + body.length() + " to=9");
+            }
+            return content;
+        } catch (Throwable t) {
+            log("browse time patch err: " + t);
+            return content;
+        }
     }
 
     private static String findRewardSetter(String c) {
