@@ -39,6 +39,8 @@ public class FeedbackActivity extends Activity {
             "/sdcard/Android/media/tv.danmaku.bili/bili_unlockad_run.log";
     private static final String WX_MEDIA = "/sdcard/Android/media/com.tencent.mm/";
     private static final String WX_LOG = WX_MEDIA + "bili_unlockad_wx.log";
+    private static final String DY_MEDIA = "/sdcard/Android/media/com.ss.android.ugc.aweme/";
+    private static final String DY_LOG = DY_MEDIA + "bili_unlockad_dy.log";
     private static final String ISSUE_URL =
             "https://github.com/alei2020/BiliAdSkip/issues/new?labels=bug&title=%5BBUG%5D%20";
     private static final String FEEDBACK_GROUP = "1009764004";
@@ -275,6 +277,7 @@ public class FeedbackActivity extends Activity {
         sb.append(heartbeatLine()).append('\n');
         sb.append("B站版本: ").append(appVersion(BILI_PKG)).append('\n');
         sb.append("微信版本: ").append(appVersion("com.tencent.mm")).append('\n');
+        sb.append("抖音版本: ").append(appVersion("com.ss.android.ugc.aweme")).append('\n');
         sb.append("Android: ").append(Build.VERSION.RELEASE)
                 .append("  (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("机型: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
@@ -365,6 +368,7 @@ public class FeedbackActivity extends Activity {
                 readMediaFile(WX_MEDIA + "bili_unlockad_wx_scripts.log"));
         appendLog(sb, "微信进程日志 " + WX_MEDIA + "bili_unlockad_wx_procs.log",
                 readMediaFile(WX_MEDIA + "bili_unlockad_wx_procs.log"));
+        appendLog(sb, "抖音日志 " + DY_LOG, readMediaFile(DY_LOG));
         return sb.toString();
     }
 
