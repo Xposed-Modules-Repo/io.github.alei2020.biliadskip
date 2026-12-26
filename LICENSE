@@ -1,21 +1,31 @@
-MIT License
-
 Copyright (c) 2026 YG
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+All rights reserved.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This source code and associated files are made available for personal,
+educational, research and other non-commercial purposes only.
+
+You may use, copy, modify and distribute this software, or modified versions of
+it, provided that:
+
+1. This copyright notice and this license are included in all copies or
+   substantial portions of the software.
+2. The software is not used for commercial purposes.
+3. Any modified distribution clearly states that it is a modified version and
+   does not imply endorsement by the original author.
+
+"Commercial purposes" includes, without limitation: selling the software or
+modified versions; paid distribution, installation, support or subscription;
+paid ad-skipping or reward-farming services; bundling the software into a
+commercial product or service; or using it primarily for advertising,
+monetization, paid promotion or other direct commercial advantage.
+
+Commercial use requires prior written permission from the copyright holder.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
