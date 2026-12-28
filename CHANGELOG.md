@@ -1,5 +1,100 @@
 # 更新日志
 
+## v2.5.49（versionCode 100）
+
+- 抖音：修复 watchdog 误伤——旧 show 的 15 秒看门狗在新一次 show 之后才触发，读到被清空的触发记录，把正常走 Lynx 的广告位错误标成 NO_DOUX，之后退回 nuke 等 30 秒
+- 现在 watchdog 绑定自己那次 show 的时间戳，后面有新 show 时旧定时器自动作废，只对真正“这次 show 一直没触发 Fragment”的情况回退
+- versionName：2.5.49；versionCode：100
+
+## v2.5.48（versionCode 99）
+
+- 抖音：默认模式改为 doux（未知广告位首次直接走原生/Lynx Fragment 秒过，不再先 nuke 等 30 秒）
+- 抖音：doux 增加 watchdog——show 后 15 秒内没有奖励 Fragment 触发，自动把该广告位记为 nuke，以后固定走 nuke 兜底
+- versionName：2.5.48；versionCode：99
+
+## v2.5.47（versionCode 98）
+
+- 抖音 41.8.0 Lynx 适配：`AbsRewardLynxFragment.iI(int,int,int)` 为发奖完成方法（旧版 `fI(int,int,int)` 已被改成直播用的 `fI(ILynxEventListener)`），锚点按 iI→fI 顺序解析，失败再按签名兜底
+- Lynx 可用性探测同步识别 iI；触发时日志打印实际调用的方法名（`doux lynx complete via iI …`）
+- versionName：2.5.47；versionCode：98
+
+## v2.5.46（versionCode 97）
+
+- 抖音：修复 nuke→doux 学习失效——延迟 close 后重新计时，学习窗口 5s→30s，自动把新广告位切换到原生 doux 秒跳（无需再手改 modes.conf）
+- 抖音：doux 发奖失败过的广告位本进程内不再学习（避免 nuke↔doux 反复切换）
+- versionName：2.5.46；versionCode：97
+
+## v2.5.45（versionCode 96）
+
+- 抖音：修复“大部分游戏用不了”——doux 可用性不再只看 Lynx 的 fI；原生 `RewardAdNativeFragment`（bI/onBackPressed + 补计时器）在就允许 doux，恢复原版的通用跳广告路径
+- 抖音：Lynx 且 fI 缺失的广告仍按单广告回退 nuke（等待发奖），不影响原生路径的其它游戏
+- versionName：2.5.45；versionCode：96
+
+## v2.5.44（versionCode 95）
+
+- 抖音：深度探针再进一层——打印 `OperateVideoAdApiHandler` 持有的广告对象（`0UUS/0UUC/0UTx` 等）字段与值，用于定位真实视频广告的时长/进度对象
+- versionName：2.5.44；versionCode：95
+
+## v2.5.43（versionCode 94）
+
+- 抖音：深度探针——打印 event 的 `LJIILJJIL` 计时对象、`LJIIJ` 列表、result 捕获对象 `l0/l1` 的字段与数值（`NESTED`/`SHALLOW` 行），用于定位真正控制“观看进度/时长”的对象，进而做进度填充秒过
+- 行为沿用 2.5.42（按真实/兜底时长发奖，稳定可用）
+- versionName：2.5.43；versionCode：94
+
+## v2.5.42（versionCode 93）
+
+- 抖音：时长改为从广告 event 的 JSON 配置字段（`LJIIJJI` 里的 `rewardedTime/duration/...`）解析，等待时长=该广告实际秒数（10/15/30 自适应，不再统一兜底 30s）
+- 抖音：`show` 不再要求先命中我们抓到的 `load`，缺 load 也按已加载处理并延迟发奖，缓解“点了没反应”
+- 抖音：`VALUES` 日志字符串放宽到 1500 字，方便核对 `LJIIJJI` 完整配置
+- versionName：2.5.42；versionCode：93
+
+## v2.5.41（versionCode 92）
+
+- 抖音：改为“自适应时长发奖”——show 时从广告 event 的 int 字段里猜本次时长（5~60s，取最大值），到点再发 `isEnded=true` 的 close；读不到就兜底 30s。解决时长不固定（10/15/30s）被秒关判“未完成”
+- 抖音：保留 event boolean 置真与 VALUES 探针（日志 `schedule close adId=.. in Ns` 可核对读到的秒数）
+- versionName：2.5.41；versionCode：92
+
+## v2.5.40（versionCode 91）
+
+- 抖音：探针增强——首次打印 event/result 的 int/long/boolean/String 字段当前值（`VALUES …`），用于确认时长/进度/isEnded 到底在哪几个字段
+- versionName：2.5.40；versionCode：91
+
+## v2.5.39（versionCode 90）
+
+- 抖音：根据 2.5.38 探针（event `X.1T03` 有 3 个 boolean 字段、emit=`LIZIZ(String,JSONObject)`），关闭回调时把这些 boolean 字段直接置 true（只改 JSON 不够，部分版本 onClose 是从 event 字段序列化）
+- 抖音：close 回调 JSON 补充 `isEnd/isEnded/isRewarded/rewarded/ended/errMsg` 多重别名
+- versionName：2.5.39；versionCode：90
+
+## v2.5.38（versionCode 89）
+
+- 抖音：nuke 奖励回调的 success 参数改为回传带 `isEnded/isRewarded` 的 JSON（而非 null），并在失败时记录日志
+- 抖音：首次遇到奖励 API 时 dump 出 event/result 的字段与方法，便于定位真实发奖契约
+- 抖音：answer 增加成功/失败日志（state/success/emit/body），用于确认“观看进度未完成”到底卡在哪一步
+- versionName：2.5.38；versionCode：89
+
+## v2.5.37（versionCode 88）
+
+- 签名：改用固定签名 keystore（`signing/bili_release.jks`，alias `biliunlock`），此后所有版本签名一致，可直接覆盖升级，不再每次换签名
+- 抖音：小游戏激励视频「观看进度未完成」修复（nuke 关闭回调补 `isEnded/isRewarded=true`）
+- 微信：奖励视频 OnClose 事件按名模糊匹配，兼容不同微信版本
+- versionName：2.5.37；versionCode：88
+
+## v2.5.36（versionCode 87）
+
+- 抖音：修复小游戏激励视频「点击观看后提示观看进度未完成」——nuke 关闭回调的事件体补齐 `isEnded=true / isRewarded=true`（此前只回 `mode/count`，游戏读到 `isEnded` 缺失=false 判定未看完，不给奖励）
+- 抖音：沿用 v2.5.35 的 doux 可用性闸门（`fI` 缺失时统一走 nuke），避免误学习卡死
+- versionName：2.5.36；versionCode：87
+
+## v2.5.35（versionCode 86）
+
+- 抖音：修复“用不了”——`RewardAdLynxFragment` 取不到 `fI` 时不再误把广告学习成 doux 后卡死；doux 不可用统一回退 nuke（拦截 show 并回调发奖）
+- 抖音：`doux usable` 仅在明确存在 `fI(int,int,int)` 锚点时启用；运行时解析不到发奖方法则隐藏并关闭广告，同时把该 adId 退回 nuke
+- 抖音：`fI` 解析增加签名形态兜底（3/2 个 int 参数的 void 方法、complete/finish/reward 候选名）
+- 微信：修复 `replaceAll` 组引用 `"${1}"` 导致的 `IllegalArgumentException: capturing group name {1} starts with digit character`（rewardedTime / rewardedDuration 补丁此前从未生效）
+- 微信：`ps1.b3` / `ze1.j` 锚点改为多候选探测 + 缺失静默降级，消除 `ClassNotFoundException` 刷屏
+- 微信：`app loader probe` 改用实例实际类的 ClassLoader，消除 `ContextWrapper.mBase` 为空时的 `NullPointerException`
+- versionName：2.5.35；versionCode：86
+
 ## v2.5.28（修复版）
 
 - 移除抖音小游戏 Fragment 完成流程的 180ms 固定延迟
