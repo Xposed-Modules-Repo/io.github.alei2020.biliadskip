@@ -66,6 +66,17 @@ public final class DouyinHook implements IXposedHookLoadPackage {
             Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
     private static volatile boolean DOUX_ACTIVE;
     private static boolean installed;
+    /** doux 发奖失败过的广告位：本进程内不再学习，避免 nuke<->doux 来回切换。 */
+    private static final Set<String> NO_DOUX = Collections.synchronizedSet(new HashSet<String>());
+    /** 记录每个 doux 广告位最近一次奖励 Fragment 触发的时间（watchdog 用）。 */
+    private static final Map<String, Long> DOUX_TRIGGERED = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 记录每个 doux 广告位最近一次 show 的时间：watchdog 只对自己那次 show 负责，过期定时器直接忽略。 */
+    private static final Map<String, Long> DOUX_SHOW_AT = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 当前 doux 广告的 adId，用于 fI 解析失败时把该广告回退到 nuke。 */
+    private static volatile String sCurrentDouxAdId;
+    /** 仅当 RewardAdLynxFragment 明确存在 fI(int,int,int) 锚点时才启用 doux；
+     *  否则全部走 nuke，避免误学习后进入“doux 发不了奖、广告又不跳过”的死循环。 */
+    private static volatile boolean sDouxUsable = false;
 
     private static void log(String s) {
         XposedBridge.log("[BiliAdSkip/dy] " + s);
@@ -177,6 +188,34 @@ public final class DouyinHook implements IXposedHookLoadPackage {
         hookFragment(cl, "com.bytedance.android.ad.reward.dynamicad.AbsRewardLynxFragment", "uI", true);
         // fI 实际在子类 RewardAdLynxFragment 上；只挂父类会在初始化时误判“方法缺失”。
         hookFragment(cl, "com.bytedance.android.ad.reward.dynamicad.RewardAdLynxFragment", "uI", true);
+        // 探测 doux 是否可用：
+        //  - 原生奖励 Fragment（RewardAdNativeFragment）只要类在，就能走 bI/onBackPressed + 补计时器（大部分游戏走这条）；
+        //  - Lynx 奖励 Fragment 只有解析到 fI 锚点才算可用。
+        // 之前只按 fI 判定，会把原生路径也一起关掉，导致“大部分游戏用不了”。
+        boolean lynxUsable = false;
+        try {
+            Class<?> sub = XposedHelpers.findClass(
+                    "com.bytedance.android.ad.reward.dynamicad.RewardAdLynxFragment", cl);
+            Class<?> abs = null;
+            try {
+                abs = XposedHelpers.findClass(
+                        "com.bytedance.android.ad.reward.dynamicad.AbsRewardLynxFragment", cl);
+            } catch (Throwable ignored) {
+            }
+            lynxUsable = findLynxAnchor(sub) != null
+                    || (abs != null && findLynxAnchor(abs) != null);
+        } catch (Throwable t) {
+            log("doux lynx probe fail: " + t);
+        }
+        boolean nativeUsable = false;
+        try {
+            XposedHelpers.findClass("com.ss.android.excitingvideo.sdk.RewardAdNativeFragment", cl);
+            nativeUsable = true;
+        } catch (Throwable t) {
+            log("doux native probe fail: " + t);
+        }
+        sDouxUsable = lynxUsable || nativeUsable;
+        log("doux usable=" + sDouxUsable + " native=" + nativeUsable + " lynx=" + lynxUsable);
     }
 
     private static void hookFragment(ClassLoader cl, final String className,
@@ -190,18 +229,29 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                 protected void afterHookedMethod(MethodHookParam pm) {
                     final Object self = pm.thisObject;
                     if (self == null || !DOUX_ACTIVE) return;
-                    Method resolvedMethod = lynx
-                            ? findMethodByName(self.getClass(), "fI", int.class, int.class, int.class)
-                            : findMethodByName(self.getClass(), completeName);
-                    if (resolvedMethod == null && lynx) {
-                        // 某些抖音版本把 fI 的整型参数声明成 Integer/long 等包装或宽类型，
-                        // 不再死卡 int,int,int 签名，按名称+3参数兜底。
-                        resolvedMethod = findMethodByArity(self.getClass(), "fI", 3);
+                    try {
+                        String aid = sCurrentDouxAdId;
+                        if (aid != null) DOUX_TRIGGERED.put(aid, System.currentTimeMillis());
+                    } catch (Throwable ignored) {
                     }
+                    Method resolvedMethod = lynx
+                            ? resolveLynxComplete(self.getClass())
+                            : findMethodByName(self.getClass(), completeName);
                     final Method completeMethod = resolvedMethod;
                     if (completeMethod == null) {
                         if (lynx) {
                             log("doux fragment fI missing runtime " + self.getClass().getName());
+                            // 解析不到发奖方法：隐藏广告并尝试关闭，同时把该 adId 退回 nuke，避免反复卡死。
+                            hideAdView(self);
+                            try {
+                                Method back = findMethodByName(self.getClass(), "onBackPressed");
+                                if (back != null) {
+                                    back.setAccessible(true);
+                                    back.invoke(self);
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                            revertDoux(sCurrentDouxAdId);
                             DOUX_ACTIVE = false;
                             return;
                         }
@@ -241,8 +291,10 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                                 if (lynx) {
                                     // 这里必须用反射 Method.invoke，参数类型是 int；
                                     // XposedHelpers.callMethod(1,1,1) 会按 Integer 查找而抛 NoSuchMethodError。
+                                    log("doux lynx complete via " + completeMethod.getName()
+                                            + " on " + self.getClass().getName());
                                     completeMethod.invoke(self, 1, 1, 1);
-                                    log("doux lynx fI reward " + className);
+                                    log("doux lynx reward " + className);
                                     Method close = findMethodByName(self.getClass(), "close");
                                     if (close != null) {
                                         close.setAccessible(true);
@@ -434,11 +486,17 @@ public final class DouyinHook implements IXposedHookLoadPackage {
     }
 
     private static int modeOf(String adId) {
+        // 默认走 doux（原生 RewardAdNativeFragment / Lynx RewardAdLynxFragment 秒过）；
+        // 只有明确不可用（sDouxUsable=false）或 watchdog 判定“不走 Fragment”的广告位才回退 nuke。
+        if (!sDouxUsable || NO_DOUX.contains(adId)) return MODE_NUKE;
         Integer m = MODES.get(adId);
-        return m == null ? MODE_NUKE : m;
+        return m == null ? MODE_DOUX : m;
     }
 
     private static boolean shouldLearnDoux(String adId) {
+        // doux 实现不可用时不学习，保持 nuke（nuke 已能拦截并回调发奖），避免把正常广告切换到坏路径。
+        if (!sDouxUsable) return false;
+        if (NO_DOUX.contains(adId)) return false;
         Long t = LAST_NUKE_SHOW.get(adId);
         if (t == null) return false;
         if (DESTROYED_AFTER_SHOW.contains(adId)) {
@@ -446,7 +504,7 @@ public final class DouyinHook implements IXposedHookLoadPackage {
             DESTROYED_AFTER_SHOW.remove(adId);
             return false;
         }
-        if (System.currentTimeMillis() - t > 5000L) {
+        if (System.currentTimeMillis() - t > 30000L) {
             LAST_NUKE_SHOW.remove(adId);
             DESTROYED_AFTER_SHOW.remove(adId);
             return false;
@@ -463,8 +521,10 @@ public final class DouyinHook implements IXposedHookLoadPackage {
             writeHeartbeat();
             String adId = adIdOf(eventCls);
             if (adId == null) adId = "";
+            dumpOnce(eventCls, result);
             String action = actionOf(eventCls);
             int mode = modeOf(adId);
+            if (mode == MODE_DOUX && !sDouxUsable) mode = MODE_NUKE;
             log("api action=" + action + " adId=" + adId + " mode="
                     + (mode == MODE_DOUX ? "doux" : "nuke") + " method=" + method.getName());
 
@@ -473,7 +533,35 @@ public final class DouyinHook implements IXposedHookLoadPackage {
             if (mode == MODE_DOUX) {
                 if ("show".equals(action)) {
                     DOUX_ACTIVE = true;
+                    sCurrentDouxAdId = adId;
+                    DOUX_TRIGGERED.remove(adId);
+                    final String aid = adId;
+                    final long showAt = System.currentTimeMillis();
+                    DOUX_SHOW_AT.put(adId, showAt);
                     log("route=doux adId=" + adId + " allow original show");
+                    // watchdog：默认 doux 后，如果这个广告位 15 秒内没创建任何奖励 Fragment，
+                    // 说明它不走原生/Lynx，记下来以后固定走 nuke，避免真实广告漏放。
+                    try {
+                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                            public void run() {
+                                try {
+                                    // 只处理“自己那次 show”的看门狗：如果后面又来了新的 show，这个旧定时器直接作废，
+                                    // 否则会把新 show 清空 DOUX_TRIGGERED 误判成“没触发 Fragment”。
+                                    Long curShow = DOUX_SHOW_AT.get(aid);
+                                    if (curShow == null || curShow.longValue() != showAt) return;
+                                    Long trig = DOUX_TRIGGERED.get(aid);
+                                    if (trig == null || trig < showAt) {
+                                        NO_DOUX.add(aid);
+                                        if (MODES.remove(aid) != null) saveModes();
+                                        DOUX_ACTIVE = false;
+                                        log("doux watchdog: no fragment trigger, fallback nuke adId=" + aid);
+                                    }
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        }, 15000L);
+                    } catch (Throwable ignored) {
+                    }
                 } else if ("destroy".equals(action)) {
                     DOUX_ACTIVE = false;
                 }
@@ -522,16 +610,36 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                 return;
             }
             if ("show".equals(action)) {
-                if (state == null || state != LOADED) {
-                    pm.setResult(null);
-                    refuse(result, minigame);
-                    return;
-                }
+                // 有些版本 show 不经过我们抓到的 load，直接按已加载处理，避免“点了没反应”
                 states.put(adId, CLOSED);
                 LAST_NUKE_SHOW.put(adId, System.currentTimeMillis());
                 DESTROYED_AFTER_SHOW.remove(adId);
                 pm.setResult(null);
-                answer(eventCls, result, "close", minigame);
+                // 该游戏按真实观看时长/进度判定，立即 close 会判“未完成”。
+                // 从广告 event 里猜出本次时长（秒），到点再发 isEnded 发奖；读不到就兜底 30s。
+                int secs = durationOf(eventCls);
+                if (secs <= 0) secs = 30;
+                final Object ev = eventCls;
+                final Object rs = result;
+                final boolean mg = minigame;
+                final String aid = adId;
+                log("schedule close adId=" + adId + " in " + secs + "s");
+                try {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                        public void run() {
+                            try {
+                                answer(ev, rs, "close", mg);
+                                // 延迟 close 后重新计时，保证后面的 load 还能命中学习窗口
+                                LAST_NUKE_SHOW.put(aid, System.currentTimeMillis());
+                                DESTROYED_AFTER_SHOW.remove(aid);
+                            } catch (Throwable t) {
+                                log("delayed close fail adId=" + aid + ": " + t);
+                            }
+                        }
+                    }, (long) secs * 1000L);
+                } catch (Throwable t) {
+                    answer(eventCls, result, "close", minigame);
+                }
             }
         }
     }
@@ -550,20 +658,313 @@ public final class DouyinHook implements IXposedHookLoadPackage {
         return null;
     }
 
+    /** 从 event 的 int 字段与 JSON 配置字段里猜广告时长（秒）。 */
+    private static int durationOf(Object event) {
+        if (event == null) return 0;
+        int best = 0;
+        Class<?> c = event.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Class<?> t = f.getType();
+                    if (t == int.class) {
+                        int v = f.getInt(event);
+                        if (v >= 5 && v <= 120 && v > best) best = v;
+                    } else if (t == String.class) {
+                        int d = durationFromJson((String) f.get(event));
+                        if (d > best) best = d;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return best;
+    }
+
+    private static final String[] DUR_KEYS = {
+            "rewardedTime", "rewardTime", "duration", "videoDuration", "adDuration",
+            "countdown", "countDown", "playTime", "adTime", "seconds", "time"
+    };
+
+    private static int durationFromJson(String s) {
+        if (s == null || !s.startsWith("{")) return 0;
+        try {
+            JSONObject j = new JSONObject(s);
+            int best = 0;
+            for (String k : DUR_KEYS) {
+                if (j.has(k)) {
+                    int v = j.optInt(k, 0);
+                    if (v >= 5 && v <= 120 && v > best) best = v;
+                }
+            }
+            java.util.Iterator<String> it = j.keys();
+            while (it.hasNext()) {
+                Object o = j.opt(it.next());
+                if (o instanceof JSONObject) {
+                    int d = durationFromJson(((JSONObject) o).toString());
+                    if (d > best) best = d;
+                }
+            }
+            return best;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     private static void answer(Object event, Object result, String state, boolean minigame) throws Exception {
         Method success = findSuccess(result.getClass(), minigame);
         Method emit = findEvent(event.getClass());
-        if (success == null || emit == null) return;
+        if (success == null || emit == null) {
+            log("answer skip state=" + state + " success=" + success + " emit=" + emit);
+            return;
+        }
         success.setAccessible(true);
         emit.setAccessible(true);
-        if (success.getParameterCount() == 0) success.invoke(result);
-        else success.invoke(result, new Object[]{null});
         JSONObject body = new JSONObject();
         if ("close".equals(state)) {
             body.put("mode", "ad");
             body.put("count", LOADED);
+            // 抖音小游戏用 onClose(res) 的 res.isEnded 判定“是否看完”。
+            // 多写几个别名兼容不同版本/JS 取值。
+            body.put("isEnded", true);
+            body.put("isRewarded", true);
+            body.put("ended", true);
+            body.put("isEnd", true);
+            body.put("rewarded", true);
+            body.put("errMsg", "close:ok");
+            // 部分版本的 onClose 数据是从 event 对象的 boolean 字段序列化出来的，
+            // 只改 JSON 不够，必须把 event 里的 boolean 字段一并置 true。
+            forceBooleanFields(event, "event");
         }
-        emit.invoke(event, state, body);
+        try {
+            if (success.getParameterCount() == 0) {
+                success.invoke(result);
+            } else {
+                Class<?> pt = success.getParameterTypes()[0];
+                Object arg = null;
+                if (pt == Object.class || pt == JSONObject.class
+                        || pt == String.class) {
+                    arg = (pt == String.class) ? body.toString() : body;
+                }
+                success.invoke(result, new Object[]{arg});
+            }
+        } catch (Throwable t) {
+            log("answer success invoke fail: " + t);
+        }
+        try {
+            emit.invoke(event, state, body);
+        } catch (Throwable t) {
+            log("answer emit fail: " + t);
+        }
+        log("answer state=" + state + " success=" + success.getName() + " emit=" + emit.getName() + " body=" + body);
+    }
+
+    private static final Set<String> sDumpedClasses = Collections.synchronizedSet(new HashSet<String>());
+
+    /** 把对象里所有实例 boolean 字段置 true（用于让 event 序列化出的 isEnded/isRewarded 为真）。 */
+    private static void forceBooleanFields(Object o, String role) {
+        if (o == null) return;
+        StringBuilder changed = new StringBuilder();
+        Class<?> c = o.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                if (f.getType() != boolean.class && f.getType() != Boolean.class) continue;
+                try {
+                    f.setAccessible(true);
+                    boolean before = f.getBoolean(o);
+                    f.setBoolean(o, true);
+                    if (!before) changed.append(f.getName()).append(" ");
+                } catch (Throwable ignored) {
+                }
+            }
+            c = c.getSuperclass();
+        }
+        if (changed.length() > 0) log("force " + role + " bool->true: " + changed);
+    }
+
+    /** 首次遇到某奖励 API 的 event/result 类时，把字段与方法打印出来，便于定位真实发奖契约。 */
+    private static void dumpOnce(Object event, Object result) {
+        if (event != null) {
+            dumpClass(event.getClass(), "event");
+            dumpValues(event, "event");
+            dumpNested(event, "event", "LJIILJJIL");
+            dumpNested(event, "event", "LJIIJ");
+        }
+        if (result != null) {
+            dumpClass(result.getClass(), "result");
+            dumpValues(result, "result");
+            dumpNested(result, "result", "l0");
+            dumpNested(result, "result", "l1");
+            Object handler = null;
+            try {
+                Field hf = getFieldDeep(result.getClass(), "l1");
+                if (hf != null) { hf.setAccessible(true); handler = hf.get(result); }
+            } catch (Throwable ignored) {
+            }
+            dumpChildren(handler, "result.l1", 1);
+            Object evt;
+            try {
+                Field ef = getFieldDeep(event.getClass(), "LJIILJJIL");
+                if (ef != null) { ef.setAccessible(true); evt = ef.get(event); dumpChildren(evt, "event.LJIILJJIL", 1); }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 浅打对象，并对它的非基础类型字段再浅打一层（跳过 context，避免刷屏）。 */
+    private static void dumpChildren(Object o, String label, int depth) {
+        if (o == null) return;
+        dumpShallow(o, label);
+        if (depth <= 0) return;
+        Class<?> c = o.getClass();
+        int n = 0;
+        while (c != null && c != Object.class && n < 40) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                Class<?> t = f.getType();
+                if (t.isPrimitive() || t == String.class) continue;
+                String nm = f.getName();
+                if ("context".equals(nm)) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(o);
+                    if (v != null) dumpShallow(v, label + "." + nm);
+                } catch (Throwable ignored) {
+                }
+                if (++n >= 40) break;
+            }
+            c = c.getSuperclass();
+        }
+    }
+
+    private static Field getFieldDeep(Class<?> c, String name) {
+        while (c != null && c != Object.class) {
+            try {
+                Field f = c.getDeclaredField(name);
+                if (f != null) return f;
+            } catch (Throwable ignored) {
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
+
+    private static void dumpNested(Object holder, String role, String fieldName) {
+        if (holder == null) return;
+        try {
+            Field f = getFieldDeep(holder.getClass(), fieldName);
+            if (f == null) return;
+            f.setAccessible(true);
+            Object v = f.get(holder);
+            if (v == null) {
+                log("NESTED " + role + "." + fieldName + " = null");
+                return;
+            }
+            if (v instanceof java.util.List) {
+                java.util.List<?> list = (java.util.List<?>) v;
+                log("NESTED " + role + "." + fieldName + " list size=" + list.size());
+                int i = 0;
+                for (Object e : list) {
+                    if (i++ >= 3) break;
+                    dumpShallow(e, role + "." + fieldName + "[" + (i - 1) + "]");
+                }
+            } else {
+                dumpShallow(v, role + "." + fieldName);
+            }
+        } catch (Throwable t) {
+            log("NESTED " + role + "." + fieldName + " fail: " + t);
+        }
+    }
+
+    private static void dumpShallow(Object o, String label) {
+        if (o == null) { log("SHALLOW " + label + " = null"); return; }
+        StringBuilder sb = new StringBuilder("SHALLOW " + label + " " + o.getClass().getName() + ":");
+        Class<?> c = o.getClass();
+        int n = 0;
+        while (c != null && c != Object.class && n < 60) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                Class<?> t = f.getType();
+                try {
+                    f.setAccessible(true);
+                    if (t == int.class || t == long.class || t == boolean.class
+                            || t == float.class || t == double.class || t == String.class) {
+                        String v = String.valueOf(f.get(o));
+                        if (v.length() > 120) v = v.substring(0, 120) + "…";
+                        sb.append(" ").append(f.getName()).append("=").append(v).append(";");
+                    } else {
+                        Object nv = f.get(o);
+                        if (nv != null) sb.append(" ").append(f.getName()).append("=<").append(nv.getClass().getSimpleName()).append(">;");
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (++n >= 60) break;
+            }
+            c = c.getSuperclass();
+        }
+        log(sb.toString());
+    }
+
+    private static final Set<String> sDumpedValues = Collections.synchronizedSet(new HashSet<String>());
+
+    /** 打印对象里 int/long/boolean/String 字段的当前值（每个类只打一次），用于判断时长/进度字段。 */
+    private static void dumpValues(Object o, String role) {
+        if (o == null) return;
+        String key = role + ":" + o.getClass().getName();
+        if (!sDumpedValues.add(key)) return;
+        StringBuilder sb = new StringBuilder("VALUES " + role + " " + o.getClass().getName() + ":");
+        Class<?> c = o.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                Class<?> t = f.getType();
+                if (t == int.class || t == long.class || t == boolean.class || t == String.class) {
+                    try {
+                        f.setAccessible(true);
+                        String v = String.valueOf(f.get(o));
+                        if (v.length() > 1500) v = v.substring(0, 1500) + "…";
+                        sb.append(" ").append(f.getName()).append("=").append(v).append(";");
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            c = c.getSuperclass();
+        }
+        log(sb.toString());
+    }
+
+    private static void dumpClass(Class<?> cls, String role) {
+        if (cls == null) return;
+        String key = role + ":" + cls.getName();
+        if (!sDumpedClasses.add(key)) return;
+        StringBuilder sb = new StringBuilder("DUMP " + role + " " + cls.getName() + " | fields:");
+        Class<?> c = cls;
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                sb.append(" ").append(Modifier.isStatic(f.getModifiers()) ? "static " : "")
+                        .append(f.getType().getSimpleName()).append(" ").append(f.getName()).append(";");
+            }
+            c = c.getSuperclass();
+        }
+        log(sb.toString());
+        StringBuilder mb = new StringBuilder("DUMP " + role + " " + cls.getName() + " | methods:");
+        c = cls;
+        int n = 0;
+        while (c != null && c != Object.class && n < 80) {
+            for (Method m : safe(c)) {
+                mb.append(" ").append(m.getName()).append("(");
+                Class<?>[] ps = m.getParameterTypes();
+                for (int i = 0; i < ps.length; i++) { if (i > 0) mb.append(","); mb.append(ps[i].getSimpleName()); }
+                mb.append(")");
+                if (++n >= 80) break;
+            }
+            c = c.getSuperclass();
+        }
+        log(mb.toString());
     }
 
     private static void refuse(Object result, boolean minigame) throws Exception {
@@ -600,6 +1001,69 @@ public final class DouyinHook implements IXposedHookLoadPackage {
             cls = cls.getSuperclass();
         }
         return null;
+    }
+
+    /**
+     * Lynx 奖励 Fragment 的“完成/发奖”锚点：
+     *   41.8.0: AbsRewardLynxFragment.iI(int,int,int)（内部调用 onRewardComplete）
+     *   旧版:   fI(int,int,int)
+     */
+    private static Method findLynxAnchor(Class<?> cls) {
+        Method m = findMethodByName(cls, "iI", int.class, int.class, int.class);
+        if (m != null) return m;
+        m = findMethodByName(cls, "fI", int.class, int.class, int.class);
+        if (m != null) return m;
+        m = findMethodByArity(cls, "iI", 3);
+        if (m != null) return m;
+        m = findMethodByArity(cls, "fI", 3);
+        return m;
+    }
+
+    /** 在 Lynx 奖励 Fragment 上定位“完成/发奖”方法：优先已知锚点，其次按签名形态兜底。 */
+    private static Method resolveLynxComplete(Class<?> cls) {
+        Method m = findLynxAnchor(cls);
+        if (m != null) return m;
+        m = findVoidIntArgs(cls, 3);
+        if (m != null) return m;
+        m = findVoidIntArgs(cls, 2);
+        if (m != null) return m;
+        for (String n : new String[]{"complete", "onComplete", "finishReward", "reward", "onReward"}) {
+            for (int i = 0; i <= 3; i++) {
+                m = findMethodByArity(cls, n, i);
+                if (m != null) return m;
+            }
+        }
+        return null;
+    }
+
+    /** 找 void 返回值、全部参数为 int 的实例方法（排除 setter/getter），用于发奖方法兜底。 */
+    private static Method findVoidIntArgs(Class<?> cls, int count) {
+        while (cls != null && cls != Object.class) {
+            for (Method m : safe(cls)) {
+                if (m.getReturnType() != Void.TYPE || Modifier.isStatic(m.getModifiers())
+                        || m.isSynthetic() || m.isBridge()) continue;
+                if (m.getParameterCount() != count) continue;
+                String nm = m.getName();
+                if (nm.startsWith("set") || nm.startsWith("get") || nm.startsWith("is")) continue;
+                boolean allInt = true;
+                for (Class<?> p : m.getParameterTypes()) {
+                    if (p != Integer.TYPE) { allInt = false; break; }
+                }
+                if (allInt) return m;
+            }
+            cls = cls.getSuperclass();
+        }
+        return null;
+    }
+
+    /** doux 发奖失败时把该 adId 从 doux 模式移除，退回 nuke，并禁止本进程再次学习。 */
+    private static void revertDoux(String adId) {
+        if (adId == null) return;
+        NO_DOUX.add(adId);
+        if (MODES.remove(adId) != null) {
+            saveModes();
+            log("doux->nuke revert adId=" + adId);
+        }
     }
 
     private static Method findEvent(Class<?> cls) {
