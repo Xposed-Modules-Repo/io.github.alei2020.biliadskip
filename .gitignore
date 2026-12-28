@@ -16,3 +16,14 @@
 *.iml
 Thumbs.db
 .DS_Store
+
+# 酷安/发布素材不进入源码仓库
+/酷安*/
+/网盘包/
+/发布文案*.md
+/发布步骤.md
+/版本核对与安装.md
+/酷安发布材料*.md
+/酷安回复模板.md
+/make_kuan_assets*.py
+/BiliAdSkip-v1.4-*.zip
