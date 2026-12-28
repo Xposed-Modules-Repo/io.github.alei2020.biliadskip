@@ -14,7 +14,7 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)
 ![LSPosed](https://img.shields.io/badge/LSPosed-root%20required-4a90e2)
 
-[下载 APK](https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk) · [版本核对与安装](版本核对与安装.md) · [更新日志](CHANGELOG.md) · [问题反馈](#反馈)
+[下载 APK](https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/releases/latest/download/BiliAdSkip.apk) · [更新日志](CHANGELOG.md) · [问题反馈](#反馈)
 
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/Xposed-Modules-Repo/io.github.alei2020.biliadskip@main/screenshots/banner-v2.5.26.png" alt="跳广告拿奖励 v2.5.26" width="100%">
@@ -62,7 +62,7 @@ https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.
 
 > 官网 Android 32 位仍是旧版 8.0.42，不要使用。v2.5.18 已适配微信 Tinker 热更新后的真实 `DelegateLastClassLoader`。
 
-完整核对步骤见 **[版本核对与安装.md](版本核对与安装.md)**：用 MT 查看微信 versionCode=3240，确认 commLib 目录存在 `_1123949441_1688.wxapkg`。
+核对步骤：用 MT 查看微信 versionCode=3240，确认 commLib 目录存在 `_1123949441_1688.wxapkg`。
 
 ## 下载与安装
 
@@ -90,7 +90,7 @@ https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.
 
 Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其他 App 的 `/sdcard/Android/media/<包名>/` 目录。**Xposed hook 注入本身不依赖这个权限**，但保存设置、显示状态、读取统计和导出日志需要它。
 
-未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。详细说明见 [版本核对与安装.md](版本核对与安装.md)。
+未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。
 
 ## v2.5.31 更新摘要
 
@@ -134,8 +134,6 @@ v2.5.31 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 提交日志前请确认已授权 root 和所有文件访问权限；App 内「导出日志 / 反馈问题」可以一次导出 B站 + 微信日志。
 
 ## 文档
-
-- [版本核对与安装](版本核对与安装.md)
 - [更新日志](CHANGELOG.md)
 - [v2.5.31 发布说明](release_notes_v2.5.31.md)
 
