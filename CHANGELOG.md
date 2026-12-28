@@ -1,5 +1,16 @@
 # 更新日志
 
+## v2.5.29（正式版，versionCode 80）
+
+- 合并抖音 Lynx / 原生奖励 Fragment 适配：支持抖音 41.8.0 的 `iI(int,int,int)`，兼容旧版 `fI`
+- 新增 15 秒 DouX watchdog，未触发奖励 Fragment 时回退 Nuke，避免正常广告位被误伤
+- 抖音默认走 DouX 原生 / Lynx 秒过路径，修复 `bI` / `fI` 缺失时卡住的问题
+- 补齐奖励事件字段和回调，提升奖励到账率
+- 修复微信 `replaceAll` 的 `${1}` 异常、类名探测失败和事件名兼容
+- 抖音日志镜像、导出日志中的抖音版本号继续保留
+- 贡献者：**RemnantCloudGodofWar（WHYCF）** 负责抖音 Lynx / 原生适配、DouX watchdog、微信兼容性修复
+- 本正式版包含 2.5.35–2.5.49 测试分支的全部改动
+
 ## v2.5.49（versionCode 100）
 
 - 抖音：修复 watchdog 误伤——旧 show 的 15 秒看门狗在新一次 show 之后才触发，读到被清空的触发记录，把正常走 Lynx 的广告位错误标成 NO_DOUX，之后退回 nuke 等 30 秒

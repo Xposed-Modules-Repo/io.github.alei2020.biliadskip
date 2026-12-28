@@ -1,6 +1,6 @@
 # 跳广告拿奖励（AdSkip）
 
-> 当前 `main` 分支源码为 **v2.5.49 测试版**，尚未正式发布；最新正式 release 仍是 **v2.5.28**。
+> 当前正式版：**v2.5.29 / versionCode 80**。本版本在 v2.5.28 基础上合并了抖音 Lynx/原生适配和微信兼容性修复。
 
 ## 使用许可
 
@@ -10,7 +10,7 @@
 
 自动跳过 **B站（哔哩哔哩）**、**微信小程序 / 小游戏** 与 **抖音小游戏** 的开屏、激励视频、试玩、直播和浏览型广告；跳过广告照样拿奖励。
 
-![version](https://img.shields.io/badge/version-v2.5.28-ff69b4)
+![version](https://img.shields.io/badge/version-v2.5.29-ff69b4)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)
 ![LSPosed](https://img.shields.io/badge/LSPosed-root%20required-4a90e2)
 
@@ -49,7 +49,7 @@
 
 | 项目 | 版本 |
 |---|---|
-| 模块 | v2.5.28（versionCode 79） |
+| 模块 | v2.5.29（versionCode 80） |
 | B站 | 9.21.0（9.23.x 尚未实测） |
 | 微信 | 8.0.81 / versionCode 3240 |
 | 抖音 | 41.8.0 / versionCode 410800（小游戏实测） |
@@ -92,14 +92,17 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。详细说明见 [版本核对与安装.md](版本核对与安装.md)。
 
-## v2.5.28 更新摘要
+## v2.5.29 更新摘要
 
-- 移除抖音小游戏 Fragment 完成流程的 180ms 固定延迟
-- 广告视图在创建时隐藏，完成回调直接执行，奖励即时到账
-- 保留 v2.5.27 的防卡死、防闪黑、抖音心跳和微信浏览广告修复
-- 保留所有文件访问权限强检和原有 B站 / 微信能力
+- 抖音小游戏默认优先走原生 / Lynx 奖励 Fragment，新增瞬时跳过和 15 秒回退 watchdog
+- 适配抖音 41.8.0 Lynx 的 `iI(int,int,int)` 完成方法，兼容旧版 `fI`
+- 修复原生 `bI` / Lynx 方法缺失时卡住的问题，方法不可用时安全回退
+- 修复 `forceBooleanFields`、事件回调和奖励状态字段，提升拿奖励成功率
+- 修复微信 `replaceAll` 组引用异常和部分版本类名探测失败
+- 抖音日志继续镜像到导出目录，导出日志新增 B站 / 微信 / 抖音版本号
+- 感谢贡献者 **RemnantCloudGodofWar（WHYCF）** 对抖音 Lynx / 原生适配和微信兼容性修复的贡献
 
-完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.28.md](release_notes_v2.5.28.md)。
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.29.md](release_notes_v2.5.29.md)。
 
 ## 常见问题
 
@@ -118,7 +121,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 ### B站 9.23.0 可以用吗？
 
-v2.5.28 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
+v2.5.29 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
 
 ## 反馈
 
@@ -132,7 +135,7 @@ v2.5.28 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 
 - [版本核对与安装](版本核对与安装.md)
 - [更新日志](CHANGELOG.md)
-- [v2.5.28 发布说明](release_notes_v2.5.28.md)
+- [v2.5.29 发布说明](release_notes_v2.5.29.md)
 
 ## 致谢
 
@@ -141,6 +144,7 @@ v2.5.28 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 - **[NukeApp-OSS](https://github.com/dartcv/NukeApp-OSS)**：抖音小游戏奖励广告跳过思路，以及 `AdApiServiceImpl` 奖励回调拦截实现（本项目参考了从 NukeApp-OSS 提取的「激励视频跳过」模块）。
 - **DouX（`com.shijiuyyds.doux`）作者**：抖音原生 / Lynx 奖励广告 Fragment 适配与关闭回调思路。
 - **LSPosed / Xposed API**：模块运行框架与 Hook API。
+- **RemnantCloudGodofWar（WHYCF）**：抖音 Lynx `iI` / 原生 Fragment 适配、DouX watchdog 与微信兼容性修复贡献。
 - 感谢提供微信浏览型激励广告倒计时修复思路的用户。
 
 以上项目仅作为技术参考；本项目不包含它们的收费 / 授权、评论、下载、消息、MCP 等其它功能。
