@@ -45,27 +45,6 @@ public final class WxHook {
             "WAGame.js", "app-ad.js", "app-ad", "WAAd.js", "WASdkAd.js"
     };
 
-    /** JS 注入点候选类名（微信不同版本/热修包混淆名会变），按顺序探测，缺失则降级到文本读取路径 */
-    private static final String[] INJECTOR_CLASSES = {
-            "ps1.b3", "ps1.b4", "ps1.b2", "ps1.c3", "ps1.a3"
-    };
-
-    /** 开屏拦截锚点候选类名，缺失则依赖 h7.S2 与 AppBrandAdUI 两个稳定钩子 */
-    private static final String[] SPLASH_CLASSES = {
-            "ze1.j", "ze1.k", "ze1.i", "zf1.j", "ze1.h"
-    };
-
-    /** 依次尝试候选类名，返回第一个可加载的类；全部缺失返回 null（不抛异常）。 */
-    private static Class<?> findFirst(ClassLoader cl, String[] names) {
-        for (String n : names) {
-            try {
-                return XposedHelpers.findClass(n, cl);
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
-    }
-
     private static File sLog;
     private static boolean sLogFailed;
     private static boolean sVideoLogged;
@@ -156,7 +135,7 @@ public final class WxHook {
                             if (!(pm.args[i] instanceof String)) continue;
                             String s = (String) pm.args[i];
                             if (s == null || !s.contains("directGameInfo")) continue;
-                            String t = s.replaceAll("(?<p>\"rewardedTime\"\\s*:)\\s*-?\\d+", "${p}1");
+                            String t = s.replaceAll("(\"rewardedTime\"\\s*:)\\s*-?\\d+", "${1}1");
                             if (!t.equals(s)) {
                                 pm.args[i] = t;
                                 log("worker direct cfg rewardedTime->1 args=" + pm.args.length);
@@ -212,10 +191,10 @@ public final class WxHook {
                     String type = (String) pm.args[0];
                     String raw = (String) pm.args[1];
 
-                    if (isRewardOnClose(type)) {
+                    if ("mbAd_MbRewardAd_OnClose".equals(type)) {
                         // 视频激励广告关闭：强制 isEnded=true → 没看完也发奖
                         pm.args[1] = forceJsonReward(raw, "data");
-                        log("videoad " + type + " OnClose forced isEnded=true raw=" + raw);
+                        log("videoad OnClose forced isEnded=true raw=" + raw);
                         bumpWx();
                         writeWxHeartbeat("onClose");
                     } else if ("mbAd_MbRewardAd_UpdateVideoState".equals(type)) {
@@ -250,7 +229,7 @@ public final class WxHook {
                             // 不再对每个字符串做 toLowerCase() 和大范围关键字扫描。
                             if (!s.contains("private_openChannelsLive")) continue;
                             if (s.contains("rewardedDuration")) {
-                                String t = s.replaceAll("(?<p>\"rewardedDuration\"\\s*:\\s*)\\d+", "${p}999999");
+                                String t = s.replaceAll("(\"rewardedDuration\"\\s*:\\s*)\\d+", "${1}999999");
                                 if (!t.equals(s)) {
                                     pm.args[ai] = t;
                                     log("live callback rewardedDuration forced=999999");
@@ -270,13 +249,6 @@ public final class WxHook {
             log("callback logger fail: " + t);
         }
         log("bridge hooked");
-    }
-
-    /** 兼容不同微信版本的奖励视频关闭事件名（如 mbAd_MbRewardAd_OnClose / RewardedVideoAdOnClose 等） */
-    private static boolean isRewardOnClose(String type) {
-        if (type == null) return false;
-        String l = type.toLowerCase(java.util.Locale.ROOT);
-        return l.contains("onclose") && (l.contains("reward") || l.contains("videoad") || l.contains("mbad"));
     }
 
     /** 把 JSON 里 field 字段(缺省顶层)的 isEnded/isRewarded 强制 true */
@@ -374,12 +346,7 @@ public final class WxHook {
     // ---------------- 广告 SDK 注入点：ps1.b3.h ----------------
 
     private static void hookInjector(ClassLoader cl) {
-        Class<?> b3 = findFirst(cl, INJECTOR_CLASSES);
-        if (b3 == null) {
-            // 当前微信版本/热修包无此注入点：不抛 ClassNotFound，交由 os1.f.f / AbsReader.n 文本读取路径打补丁。
-            log("injector anchor (ps1.b3) not present, text-reader path handles patches");
-            return;
-        }
+        Class<?> b3 = XposedHelpers.findClass("ps1.b3", cl);
         synchronized (sInjectorHookedClasses) {
             if (!sInjectorHookedClasses.add(b3)) return;
         }
@@ -409,7 +376,7 @@ public final class WxHook {
             });
             n++;
         }
-        log("injector hooked: " + b3.getName() + ".h x" + n);
+        log("injector hooked: ps1.b3.h x" + n);
     }
 
     // ---------------- FD 读取拦截：强制走文本注入路径 ----------------
@@ -564,10 +531,8 @@ public final class WxHook {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam pm) {
                     try {
-                        Object self = pm.thisObject;
-                        if (!(self instanceof android.content.Context)) return;
-                        // 用实例实际类的 ClassLoader，避免 ContextWrapper.mBase 尚未 attach 时 getClassLoader() 抛 NPE。
-                        ClassLoader active = self.getClass().getClassLoader();
+                        if (!(pm.thisObject instanceof android.content.Context)) return;
+                        ClassLoader active = ((android.content.Context) pm.thisObject).getClassLoader();
                         if (active == null) return;
                         if (active == sBaseClassLoader) {
                             if (!sAppLoaderLogged) {
@@ -597,31 +562,26 @@ public final class WxHook {
     // ---------------- 小程序开屏广告 ----------------
 
     private static void hookSplash(ClassLoader cl) {
-        Class<?> zj = findFirst(cl, SPLASH_CLASSES);
-        if (zj == null) {
-            // 该版本无此开屏锚点：不抛 ClassNotFound，h7.S2 与 AppBrandAdUI 两个稳定钩子继续拦截开屏。
-            log("splash anchor (ze1.j) not present, skip (h7/AppBrandAdUI hooks active)");
-        } else {
-            try {
-                XposedBridge.hookAllMethods(zj, "a", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam pm) {
-                        try {
-                            if (pm.args != null && pm.args.length == 1 && pm.args[0] != null) {
-                                String tn = pm.args[0].getClass().getName();
-                                if (tn.endsWith("AppBrandInitConfigWC")) {
-                                    pm.setResult(false);
-                                    log("splash isAdContact -> false");
-                                }
+        try {
+            Class<?> zj = XposedHelpers.findClass("ze1.j", cl);
+            XposedBridge.hookAllMethods(zj, "a", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam pm) {
+                    try {
+                        if (pm.args != null && pm.args.length == 1 && pm.args[0] != null) {
+                            String tn = pm.args[0].getClass().getName();
+                            if (tn.endsWith("AppBrandInitConfigWC")) {
+                                pm.setResult(false);
+                                log("splash isAdContact -> false");
                             }
-                        } catch (Throwable ignored) {
                         }
+                    } catch (Throwable ignored) {
                     }
-                });
-                log("splash hook a: " + zj.getName());
-            } catch (Throwable t) {
-                log("splash hook a fail: " + t);
-            }
+                }
+            });
+            log("splash hook a: ze1.j");
+        } catch (Throwable t) {
+            log("splash hook a fail: " + t);
         }
 
         try {
