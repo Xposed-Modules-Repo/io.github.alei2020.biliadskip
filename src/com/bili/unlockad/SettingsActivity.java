@@ -303,16 +303,10 @@ public class SettingsActivity extends Activity {
 
         LinearLayout contributorsCard = card(root, dp(12));
         contributorsCard.addView(sectionTitle("贡献者"));
-        TextView contributors = new TextView(this);
-        contributors.setTextSize(12);
-        contributors.setTextColor(SUB);
-        contributors.setLineSpacing(dp(3), 1.0f);
-        contributors.setPadding(0, dp(2), 0, dp(4));
-        contributors.setText("YG — 作者 / 维护\n"
-                + "RemnantCloudGodofWar（WHYCF）— 抖音 Lynx / 原生适配、微信兼容修复\n"
-                + "NukeApp-OSS、DouX 作者 — 广告跳过技术参考\n"
-                + "LSPosed / Xposed API — 模块运行框架");
-        contributorsCard.addView(contributors);
+        contributorsCard.addView(contributorRow("玩", "玩了个机儿", "作者 / 项目维护"));
+        contributorsCard.addView(divider());
+        contributorsCard.addView(contributorRow("W", "RemnantCloudGodofWar（WHYCF）",
+                "抖音 Lynx / 原生适配、微信兼容修复"));
 
         // 底部按钮已移除（自动刷新 + 使用说明已覆盖其功能）
         setContentView(sc);
@@ -363,6 +357,44 @@ public class SettingsActivity extends Activity {
         if (label.startsWith("拦截")) tvStatHit = v;
         if (label.startsWith("支持")) tvStatScene = v;
         return c;
+    }
+
+    private LinearLayout contributorRow(String badge, String name, String desc) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+
+        TextView avatar = new TextView(this);
+        avatar.setText(badge);
+        avatar.setTextSize(15);
+        avatar.setTextColor(0xFFFFFFFF);
+        avatar.setTypeface(Typeface.DEFAULT_BOLD);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(circle(ACCENT));
+        int size = dp(38);
+        row.addView(avatar, new LinearLayout.LayoutParams(size, size));
+        View gap = new View(this);
+        row.addView(gap, new LinearLayout.LayoutParams(dp(12), 1));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(this);
+        title.setText(name);
+        title.setTextSize(14);
+        title.setTextColor(TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText(desc);
+        sub.setTextSize(11);
+        sub.setTextColor(SUB);
+        sub.setPadding(0, dp(3), 0, 0);
+        col.addView(sub);
+        return row;
     }
 
     private TextView sectionTitle(String t) {
