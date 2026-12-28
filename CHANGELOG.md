@@ -1,5 +1,13 @@
 # 更新日志
 
+## v2.5.31（正式版，versionCode 82）
+
+- 回滚 v2.5.30 中未通过微信真机验证的 `WxHook.java` 改动，恢复 v2.5.28 的微信广告处理逻辑
+- 修复微信跳广告失灵回归
+- 保留抖音 Lynx `iI` / 原生 Fragment 适配、DouX watchdog 和奖励回调
+- 保留 APP 贡献者卡片（玩了个机儿、RemnantCloudGodofWar）
+- 保留 v2.5.30 的日志导出、版本信息和非商业许可
+
 ## v2.5.30（正式版，versionCode 81）
 
 - APP 设置页贡献者名单精简为两位：

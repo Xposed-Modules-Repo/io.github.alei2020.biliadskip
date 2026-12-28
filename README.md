@@ -1,6 +1,6 @@
 # 跳广告拿奖励（AdSkip）
 
-> 当前正式版：**v2.5.30 / versionCode 81**。本版本在 v2.5.29 基础上精简并美化了 APP 内贡献者名单。
+> 当前正式版：**v2.5.31 / versionCode 82**。本版本修复了 v2.5.30 微信跳广告回归，保留抖音 Lynx / 原生适配和美化后的贡献者名单。
 
 ## 使用许可
 
@@ -10,7 +10,7 @@
 
 自动跳过 **B站（哔哩哔哩）**、**微信小程序 / 小游戏** 与 **抖音小游戏** 的开屏、激励视频、试玩、直播和浏览型广告；跳过广告照样拿奖励。
 
-![version](https://img.shields.io/badge/version-v2.5.30-ff69b4)
+![version](https://img.shields.io/badge/version-v2.5.31-ff69b4)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)
 ![LSPosed](https://img.shields.io/badge/LSPosed-root%20required-4a90e2)
 
@@ -49,7 +49,7 @@
 
 | 项目 | 版本 |
 |---|---|
-| 模块 | v2.5.30（versionCode 81） |
+| 模块 | v2.5.31（versionCode 82） |
 | B站 | 9.21.0（9.23.x 尚未实测） |
 | 微信 | 8.0.81 / versionCode 3240 |
 | 抖音 | 41.8.0 / versionCode 410800（小游戏实测） |
@@ -92,7 +92,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。详细说明见 [版本核对与安装.md](版本核对与安装.md)。
 
-## v2.5.30 更新摘要
+## v2.5.31 更新摘要
 
 - 抖音小游戏默认优先走原生 / Lynx 奖励 Fragment，新增瞬时跳过和 15 秒回退 watchdog
 - 适配抖音 41.8.0 Lynx 的 `iI(int,int,int)` 完成方法，兼容旧版 `fI`
@@ -102,8 +102,9 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 - 抖音日志继续镜像到导出目录，导出日志新增 B站 / 微信 / 抖音版本号
 - 感谢贡献者 **RemnantCloudGodofWar（WHYCF）** 对抖音 Lynx / 原生适配和微信兼容性修复的贡献
 - APP 内设置页新增美化后的贡献者卡片，仅列出作者与核心贡献者
+- 回滚 v2.5.30 中未通过微信真机验证的 WxHook 改动，恢复 v2.5.28 的微信逻辑
 
-完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.30.md](release_notes_v2.5.30.md)。
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.31.md](release_notes_v2.5.31.md)。
 
 ## 常见问题
 
@@ -122,7 +123,7 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 
 ### B站 9.23.0 可以用吗？
 
-v2.5.30 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
+v2.5.31 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
 
 ## 反馈
 
@@ -136,7 +137,7 @@ v2.5.30 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 
 - [版本核对与安装](版本核对与安装.md)
 - [更新日志](CHANGELOG.md)
-- [v2.5.30 发布说明](release_notes_v2.5.30.md)
+- [v2.5.31 发布说明](release_notes_v2.5.31.md)
 
 ## 致谢
 
