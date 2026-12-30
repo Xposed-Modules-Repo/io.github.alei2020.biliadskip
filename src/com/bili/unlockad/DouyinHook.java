@@ -175,6 +175,7 @@ public final class DouyinHook implements IXposedHookLoadPackage {
             hookInterstitialAds(lp.classLoader);
             hookSplashAds(lp.classLoader);
             hookMinorCheck(lp.classLoader);
+            hookPlayletAds(lp.classLoader);
             writeHeartbeat();
         }
     }
@@ -402,6 +403,99 @@ public final class DouyinHook implements IXposedHookLoadPackage {
         }
     }
 
+    /**
+     * 抖音短剧内部插播广告：对齐 DouX 的 playlet_reward_insert_cache / insert_data。
+     * 当前 41.8.0 的 PlayletInnerInsertAdComponent.check 锚点已不存在，
+     * 但 AdInsertCacheCenter.LJ() 和 SeriesViewModel.zK(int,Aweme,boolean,boolean) 仍可拦截。
+     */
+    private static void hookPlayletAds(ClassLoader cl) {
+        try {
+            final Class<?> cache = XposedHelpers.findClass(
+                    "com.ss.android.ugc.aweme.payment.insert.util.AdInsertCacheCenter", cl);
+            XposedBridge.hookAllMethods(cache, "LJ", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam pm) {
+                    try {
+                        if (pm.getResult() != null) {
+                            log("playlet insert_cache suppressed ad=" + pm.getResult().getClass().getName());
+                            pm.setResult(null);
+                        }
+                    } catch (Throwable t) {
+                        log("playlet insert_cache suppress fail: " + t);
+                    }
+                }
+            });
+            log("playlet insert_cache hook installed");
+        } catch (Throwable t) {
+            log("playlet insert_cache hook fail: " + t);
+        }
+
+        try {
+            final Class<?> vm = XposedHelpers.findClass(
+                    "com.ss.android.ugc.aweme.playlet.pocket.SeriesViewModel", cl);
+            int count = 0;
+            for (Method m : vm.getDeclaredMethods()) {
+                if (!"zK".equals(m.getName()) || m.getReturnType() != int.class
+                        || m.getParameterCount() != 4) continue;
+                Class<?>[] ps = m.getParameterTypes();
+                if (ps[0] != int.class || !ps[2].equals(boolean.class)
+                        || !ps[3].equals(boolean.class)) continue;
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam pm) {
+                        try {
+                            if (pm.args != null && pm.args.length >= 2
+                                    && awemeIsAd(pm.args[1])) {
+                                log("playlet insert_data suppressed -> -4");
+                                pm.setResult(-4);
+                            }
+                        } catch (Throwable t) {
+                            log("playlet insert_data hook err: " + t);
+                        }
+                    }
+                });
+                count++;
+            }
+            log("playlet insert_data hooks=" + count);
+        } catch (Throwable t) {
+            log("playlet insert_data hook fail: " + t);
+        }
+
+        // 旧版本仍可能有 PlayletInnerInsertAdComponent.checkCanInsert；当前 41.8.0 缺失，存在则顺带处理。
+        try {
+            final Class<?> component = XposedHelpers.findClass(
+                    "com.ss.android.ugc.aweme.payment.insert.PlayletInnerInsertAdComponent", cl);
+            int count = 0;
+            for (Method m : component.getDeclaredMethods()) {
+                if (m.getReturnType() != boolean.class || m.getParameterCount() != 6) continue;
+                XposedBridge.hookMethod(m, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam pm) {
+                        if (Boolean.TRUE.equals(pm.getResult())) {
+                            log("playlet inner insert check -> false");
+                            pm.setResult(false);
+                        }
+                    }
+                });
+                count++;
+            }
+            log("playlet inner insert hooks=" + count);
+        } catch (Throwable t) {
+            log("playlet inner insert hook unavailable: " + t);
+        }
+    }
+
+    private static boolean awemeIsAd(Object aweme) {
+        if (aweme == null) return false;
+        try {
+            Method getAd = aweme.getClass().getMethod("getAd");
+            Object r = getAd.invoke(aweme);
+            return Boolean.TRUE.equals(r);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static void hookSplashAds(ClassLoader cl) {
         try {
             final Class<?> splash = XposedHelpers.findClass(
@@ -457,9 +551,8 @@ public final class DouyinHook implements IXposedHookLoadPackage {
         for (final Method m : cls.getDeclaredMethods()) {
             int mod = m.getModifiers();
             if (Modifier.isStatic(mod) || Modifier.isAbstract(mod)) continue;
-            if (minigame && !("LJIIIZ".equals(m.getName()) || "LJJJLL".equals(m.getName()))) {
-                continue;
-            }
+            // 不同抖音版本的方法名会变化（例如 OnePlus 上小游戏只命中 0/1 个）；
+            // 这里按事件/成功回调签名筛选，不再死卡 LJIIIZ/LJJJLL 两个名字。
             if (m.getReturnType() != Void.TYPE || m.getParameterCount() != 2) continue;
             Class<?> eventCls = m.getParameterTypes()[0];
             Class<?> resultCls = m.getParameterTypes()[1];
@@ -490,7 +583,9 @@ public final class DouyinHook implements IXposedHookLoadPackage {
         // 只有明确不可用（sDouxUsable=false）或 watchdog 判定“不走 Fragment”的广告位才回退 nuke。
         if (!sDouxUsable || NO_DOUX.contains(adId)) return MODE_NUKE;
         Integer m = MODES.get(adId);
-        return m == null ? MODE_DOUX : m;
+        // 未学习的广告位默认走 Nuke：类存在不代表该广告一定创建 Fragment。
+        // 只有学习/确认过 DouX 的 adId 才放行原始广告，避免先播放 15 秒再 watchdog 回退。
+        return m == null ? MODE_NUKE : m;
     }
 
     private static boolean shouldLearnDoux(String adId) {
