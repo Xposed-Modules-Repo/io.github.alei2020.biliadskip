@@ -91,6 +91,11 @@ public class Hook implements IXposedHookLoadPackage {
             } catch (Throwable t) {
                 XposedBridge.log("[BiliAdSkip/stealth] install fail: " + t);
             }
+            try {
+                WxFinderHook.install(lp.classLoader, pn);
+            } catch (Throwable t) {
+                XposedBridge.log("[BiliAdSkip/wxfinder] install fail: " + t);
+            }
             return;
         }
         if ("com.ss.android.ugc.aweme".equals(lp.packageName)) {

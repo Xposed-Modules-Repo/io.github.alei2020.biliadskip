@@ -31,8 +31,8 @@
 官网当前 Android 正式版为 8.0.81（2026-12-11 发布）；官方 Android **64 位**安装包：
 
 - 文件：`weixin8081android3240_0x28005131_arm64_1.apk`
-- 官方下载：https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.apk
-- 官网页面：https://weixin.qq.com/
+- 官方下载：
+- 官网页面：
 
 注意：官网 Android 32 位下载仍是旧版 8.0.42，请群友使用 64 位包。
 

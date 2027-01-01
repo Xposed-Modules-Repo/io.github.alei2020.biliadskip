@@ -1,6 +1,6 @@
 # 跳广告拿奖励（AdSkip）
 
-> 当前正式版：**v2.5.32 / versionCode 83**。本版本新增抖音短剧插播广告跳过，修复部分机型抖音广告位兼容性和日志版本读取问题。
+> 当前正式版：**v2.5.33 / versionCode 84**。新增微信 8.0.81 视频号短剧推广拦截、抖音部分小游戏广告兼容优化，并加入启动自动检查更新。
 
 ## 使用许可
 
@@ -8,9 +8,11 @@
 
 此前已按 MIT License 发布的 v2.5.28 及更早版本，其既有的 MIT 授权继续有效；本非商业许可适用于后续版本及当前 `main` 源码。
 
-自动跳过 **B站（哔哩哔哩）**、**微信小程序 / 小游戏** 与 **抖音小游戏** 的开屏、激励视频、试玩、直播和浏览型广告；跳过广告照样拿奖励。
+> 如有侵权，请通过 Telegram 联系作者，核实后立即删除：https://t.me/alei191
 
-![version](https://img.shields.io/badge/version-v2.5.32-ff69b4)
+自动跳过 **B站（哔哩哔哩）**、**微信小程序 / 小游戏 / 视频号短剧** 与 **抖音小游戏** 的开屏、激励视频、试玩、直播和浏览型广告；跳过广告照样拿奖励。
+
+![version](https://img.shields.io/badge/version-v2.5.33-ff69b4)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)
 ![LSPosed](https://img.shields.io/badge/LSPosed-root%20required-4a90e2)
 
@@ -31,6 +33,7 @@
 | 微信 | 直玩广告 | 倒计时改为 1 秒 |
 | 微信 | 视频号直播广告 | 跳过直播间，直接成功回调发奖（v2.5.18） |
 | 微信 | 浏览型激励广告（读秒） | `WAAppAd` / `WAGameAd` 浏览时长压为 0（v2.5.22） |
+| 微信 | 视频号短剧推广 | 过滤短剧时间线中的推广 Feed（微信 8.0.81） |
 | 抖音 | 小游戏 / 小程序激励视频 | 直接跳过并回调完成、发奖（41.8.0 实测） |
 
 > 微信风控较严格：普通激励视频建议点开后 **3~5 秒**再关闭，不要连续快速点广告。
@@ -49,16 +52,14 @@
 
 | 项目 | 版本 |
 |---|---|
-| 模块 | v2.5.32（versionCode 83） |
+| 模块 | v2.5.33（versionCode 84） |
 | B站 | 9.21.0（9.23.x 尚未实测） |
 | 微信 | 8.0.81 / versionCode 3240 |
 | 抖音 | 41.8.0 / versionCode 410800（小游戏实测） |
 | 小程序基础库 | commLib 1688 / WAVersion 3.18.2 |
 | 系统 / 框架 | Android 17 / LSPosed 2.2.1 |
 
-微信官方 Android 64 位安装包：
-
-https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.apk
+微信官方 Android 64 位安装包：请通过微信官方渠道更新。
 
 > 官网 Android 32 位仍是旧版 8.0.42，不要使用。v2.5.18 已适配微信 Tinker 热更新后的真实 `DelegateLastClassLoader`。
 
@@ -79,7 +80,7 @@ https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.
 3. 作用域勾选 **哔哩哔哩**、**微信** 和 **抖音**
 4. 强停 B站 / 微信 / 抖音，或重启手机一次
 
-应用内更新：设置页 → 检查更新；支持 GitHub 拉取更新和加 QQ 群更新两种方式。
+更新方式：启动时自动检查 GitHub 最新版本，发现新版本会要求更新后才能继续使用；设置页也保留手动检查、GitHub 拉取更新和 Telegram 群入口。
 
 ## 权限说明
 
@@ -91,6 +92,17 @@ https://dldir1v6.qq.com/weixin/android/weixin8081android3240_0x28005131_arm64_1.
 Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其他 App 的 `/sdcard/Android/media/<包名>/` 目录。**Xposed hook 注入本身不依赖这个权限**，但保存设置、显示状态、读取统计和导出日志需要它。
 
 未授权时可能出现：状态卡显示“还没检测到运行”、日志为空/读取失败、设置保存不了。
+
+## v2.5.33 更新摘要
+
+- 新增微信 8.0.81 视频号短剧推广拦截，短剧时间线不再插入推广 Feed
+- 优化抖音部分小游戏的广告兼容性，保留默认快速路径
+- 启动时自动检查 GitHub 最新版本，发现新版本会要求更新后才能继续使用
+- 应用内反馈入口统一改为 Telegram 群
+- 保留 B站、微信小程序 / 小游戏、抖音小游戏和短剧功能
+- 许可证保持非商业使用条款，未变更
+
+完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [release_notes_v2.5.33.md](release_notes_v2.5.33.md)。
 
 ## v2.5.32 更新摘要
 
@@ -117,15 +129,16 @@ Android 11+ 下，模块 App 需要“所有文件访问权限”才能访问其
 1. LSPosed 中只启用本模块，作用域勾选 **哔哩哔哩 + 微信**
 2. 强停微信/B站或重启手机
 3. 仍无效时覆盖安装官方微信 8.0.81，并重启手机
-4. 导出完整日志发到反馈群
+4. 导出完整日志发到 Telegram 反馈群
 
 ### B站 9.23.0 可以用吗？
 
-v2.5.32 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
+v2.5.33 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志，反馈 B站版本、模块版本、手机系统和 root 环境。
 
 ## 反馈
 
-- QQ 反馈群：**1009764004**
+- Telegram 反馈群：**https://t.me/TGGNJL**
+- 作者 Telegram：**https://t.me/alei191**
 - [模块仓库 Issues](https://github.com/Xposed-Modules-Repo/io.github.alei2020.biliadskip/issues)
 - [作者仓库 Issues](https://github.com/alei2020/BiliAdSkip/issues)
 
@@ -133,7 +146,7 @@ v2.5.32 实测 B站 9.21.0；9.23.x 尚未实测。遇到失效请导出日志�
 
 ## 文档
 - [更新日志](CHANGELOG.md)
-- [v2.5.32 发布说明](release_notes_v2.5.32.md)
+- [v2.5.33 发布说明](release_notes_v2.5.33.md)
 
 ## 致谢
 
@@ -164,4 +177,4 @@ GitHub：[@alei2020](https://github.com/alei2020)
 
 ## 许可证
 
-MIT
+非商业使用许可，详见 [LICENSE](LICENSE)。

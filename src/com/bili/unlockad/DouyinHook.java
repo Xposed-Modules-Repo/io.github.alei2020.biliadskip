@@ -125,6 +125,7 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                 String key = line.substring(0, p).trim();
                 String val = line.substring(p + 1).trim();
                 if ("1".equals(val)) MODES.put(key, MODE_DOUX);
+                else if ("0".equals(val)) NO_DOUX.add(key);
             }
             br.close();
             log("loaded modes=" + MODES.size());
@@ -143,6 +144,9 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                 for (Map.Entry<String, Integer> e : MODES.entrySet()) {
                     if (e.getValue() == MODE_DOUX) sb.append(e.getKey()).append("=1\n");
                 }
+            }
+            synchronized (NO_DOUX) {
+                for (String id : NO_DOUX) sb.append(id).append("=0\n");
             }
             FileOutputStream out = new FileOutputStream(f, false);
             out.write(sb.toString().getBytes("UTF-8"));
@@ -551,8 +555,9 @@ public final class DouyinHook implements IXposedHookLoadPackage {
         for (final Method m : cls.getDeclaredMethods()) {
             int mod = m.getModifiers();
             if (Modifier.isStatic(mod) || Modifier.isAbstract(mod)) continue;
-            // 不同抖音版本的方法名会变化（例如 OnePlus 上小游戏只命中 0/1 个）；
-            // 这里按事件/成功回调签名筛选，不再死卡 LJIIIZ/LJJJLL 两个名字。
+            if (minigame && !("LJIIIZ".equals(m.getName()) || "LJJJLL".equals(m.getName()))) {
+                continue;
+            }
             if (m.getReturnType() != Void.TYPE || m.getParameterCount() != 2) continue;
             Class<?> eventCls = m.getParameterTypes()[0];
             Class<?> resultCls = m.getParameterTypes()[1];
@@ -583,9 +588,7 @@ public final class DouyinHook implements IXposedHookLoadPackage {
         // 只有明确不可用（sDouxUsable=false）或 watchdog 判定“不走 Fragment”的广告位才回退 nuke。
         if (!sDouxUsable || NO_DOUX.contains(adId)) return MODE_NUKE;
         Integer m = MODES.get(adId);
-        // 未学习的广告位默认走 Nuke：类存在不代表该广告一定创建 Fragment。
-        // 只有学习/确认过 DouX 的 adId 才放行原始广告，避免先播放 15 秒再 watchdog 回退。
-        return m == null ? MODE_NUKE : m;
+        return m == null ? MODE_DOUX : m;
     }
 
     private static boolean shouldLearnDoux(String adId) {
@@ -713,6 +716,8 @@ public final class DouyinHook implements IXposedHookLoadPackage {
                 // 该游戏按真实观看时长/进度判定，立即 close 会判“未完成”。
                 // 从广告 event 里猜出本次时长（秒），到点再发 isEnded 发奖；读不到就兜底 30s。
                 int secs = durationOf(eventCls);
+                // 武侠大明星 5pt 的 Lynx 日志显示实际时长为 10 秒；先针对它试 5 秒，其他仍 30 秒。
+                if (secs <= 0 && "5ptofn60jmfc1effqj".equals(adId)) secs = 5;
                 if (secs <= 0) secs = 30;
                 final Object ev = eventCls;
                 final Object rs = result;

@@ -49,7 +49,8 @@ public class SettingsActivity extends Activity {
     private static final int ACCENT = 0xFFFB7299;
     private static final int OK = 0xFF34C759;
     private static final int BAD = 0xFFFF3B30;
-    private static final String FEEDBACK_GROUP = "1009764004";
+    private static final String TELEGRAM_GROUP = "https://t.me/TGGNJL";
+    private static final String AUTHOR_TELEGRAM = "https://t.me/alei191";
 
     private Switch swSplash, swAggressive, swLog;
     private SeekBar sbDelay;
@@ -300,6 +301,43 @@ public class SettingsActivity extends Activity {
             }
         });
         root.addView(githubLink);
+        TextView rightsNotice = new TextView(this);
+        rightsNotice.setText("如有侵权，请通过 Telegram 联系作者，核实后立即删除。\nhttps://t.me/alei191");
+        rightsNotice.setTextSize(12);
+        rightsNotice.setTextColor(SUB);
+        rightsNotice.setGravity(Gravity.CENTER);
+        rightsNotice.setPadding(0, dp(10), 0, 0);
+        rightsNotice.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(AUTHOR_TELEGRAM)));
+                } catch (Throwable t) {
+                    toast("Telegram：" + AUTHOR_TELEGRAM);
+                }
+            }
+        });
+        root.addView(rightsNotice);
+        TextView disclaimerTitle = new TextView(this);
+        disclaimerTitle.setText("免责声明");
+        disclaimerTitle.setTextSize(14);
+        disclaimerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        disclaimerTitle.setTextColor(TEXT);
+        disclaimerTitle.setPadding(0, dp(18), 0, dp(4));
+        root.addView(disclaimerTitle);
+
+        TextView disclaimer = new TextView(this);
+        disclaimer.setText("本项目为个人学习、技术研究和本机体验优化工具，非商业、非官方，与腾讯、微信、哔哩哔哩、酷安及其关联公司无任何关联。\n"
+                + "仅涉及本机广告跳过和激励领取流程，不涉及付费内容破解、数据窃取、攻击、商业代刷、批量刷奖励或绕过平台风控。\n"
+                + "使用后可能违反相关平台用户协议或广告规则，导致账号被限流、功能限制、活动资格取消或封禁；账号和平台风险自行承担。\n"
+                + "请勿用于商业售卖、付费代刷、批量操作、恶意分发或其他不当用途。\n"
+                + "本项目按“现状”提供，不构成任何明示或默示担保；作者不对使用或分发产生的直接或间接损失承担责任。");
+        disclaimer.setTextSize(12);
+        disclaimer.setTextColor(SUB);
+        disclaimer.setLineSpacing(0, 1.2f);
+        root.addView(disclaimer);
+
+
 
         LinearLayout contributorsCard = card(root, dp(12));
         contributorsCard.addView(sectionTitle("贡献者"));
@@ -314,6 +352,7 @@ public class SettingsActivity extends Activity {
         updateModeHint(true);
         loadConf();
         checkHeartbeat();
+        checkMandatoryUpdate();
     }
 
     // ---------------- UI 小工具 ----------------
@@ -516,12 +555,54 @@ public class SettingsActivity extends Activity {
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
+    /** 启动时主动检查更新；发现新版本时要求更新后才能继续使用。 */
+    private void checkMandatoryUpdate() {
+        if (isFinishing() || isDestroyed()) return;
+        UpdateManager.check(this, new UpdateManager.Listener() {
+            public void onChecking() { }
+            public void onNoUpdate(String latest) { }
+            public void onUpdate(final UpdateManager.Release r) {
+                showMandatoryUpdateDialog(r);
+            }
+            public void onError(String msg) {
+                // 网络不可用时不阻断本地功能，但每次启动仍会重新主动检查。
+            }
+            public void onProgress(int percent, long done, long total) { }
+            public void onDownloaded(File file) { }
+        });
+    }
+
+    private void showMandatoryUpdateDialog(final UpdateManager.Release r) {
+        String notes = r.notes == null ? "" : r.notes.trim();
+        if (notes.length() > 1600) notes = notes.substring(0, 1600) + "...";
+        String msg = "当前版本：v" + appVersionName() + "\n"
+                + "最新版本：v" + r.version + "\n\n"
+                + (notes.isEmpty() ? "" : notes + "\n\n")
+                + "本版本要求更新后才能继续使用。";
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("发现新版本 v" + r.version)
+                .setMessage(msg)
+                .setCancelable(false)
+                .setPositiveButton("立即更新", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        downloadUpdate(r);
+                    }
+                })
+                .setNegativeButton("退出", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        finishAffinity();
+                    }
+                })
+                .show();
+        d.setCanceledOnTouchOutside(false);
+    }
+
     private void showUpdateMethodDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("\u9009\u62e9\u66f4\u65b0\u65b9\u5f0f")
                 .setItems(new String[]{
                         "GitHub \u62c9\u53d6\u66f4\u65b0",
-                        "\u52a0 QQ \u7fa4\u66f4\u65b0"
+                        "Telegram \u7fa4\u66f4\u65b0"
                 }, new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
                         if (which == 0) checkForUpdate();
@@ -533,34 +614,23 @@ public class SettingsActivity extends Activity {
     }
 
     private void openGroupUpdate() {
-        final String group = FEEDBACK_GROUP;
+        final String url = TELEGRAM_GROUP;
         try {
             android.content.ClipboardManager cm =
                     (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("qq_group", group));
-            toast("\u7fa4\u53f7\u5df2\u590d\u5236\uff1a" + group);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("telegram_group", url));
+            toast("Telegram 链接已复制：" + url);
         } catch (Throwable ignored) { }
-
         try {
-            Intent qq = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
-                    "https://qm.qq.com/q/yrFSpFeCFW"));
-            qq.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(qq);
+            Intent tg = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            tg.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(tg);
             return;
         } catch (Throwable ignored) { }
-
-        try {
-            Intent qq = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("mqq://"));
-            startActivity(qq);
-            return;
-        } catch (Throwable ignored) { }
-
         new AlertDialog.Builder(this)
-                .setTitle("\u52a0\u7fa4\u66f4\u65b0")
-                .setMessage("\u672a\u627e\u5230 QQ\u3002\u7fa4\u53f7\uff1a" + group
-                        + "\n\u65b0\u7248\u672c\u4f1a\u53d1\u5230\u7fa4\u6587\u4ef6\uff0c"
-                        + "\u8bf7\u6253\u5f00 QQ \u641c\u7d22\u7fa4\u53f7\u52a0\u7fa4\u3002")
-                .setPositiveButton("\u77e5\u9053\u4e86", null)
+                .setTitle("Telegram 反馈群")
+                .setMessage("请打开浏览器访问：\n" + url)
+                .setPositiveButton("知道了", null)
                 .show();
     }
 
@@ -568,8 +638,8 @@ public class SettingsActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("\u68c0\u67e5\u66f4\u65b0\u5931\u8d25")
                 .setMessage(msg + "\n\n\u6ca1\u6709\u79d1\u5b66\u4e0a\u7f51\u65f6\uff0c"
-                        + "\u53ef\u4ee5\u6539\u7528 QQ \u7fa4\u66f4\u65b0\u3002")
-                .setPositiveButton("\u52a0\u7fa4\u66f4\u65b0", new android.content.DialogInterface.OnClickListener() {
+                        + "可以改用 Telegram 群更新。")
+                .setPositiveButton("Telegram \u7fa4\u66f4\u65b0", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int which) {
                         openGroupUpdate();
                     }
@@ -1159,16 +1229,16 @@ public class SettingsActivity extends Activity {
                         + "【不生效怎么办】\n"
                         + "1. 只启用本模块，作用域勾哔哩哔哩 + 微信 + 抖音\n"
                         + "2. 点设置页「结束微信所有后台进程」强停微信，或完整重启手机\n"
-                        + "3. 仍不生效：到微信官网（weixin.qq.com）下载最新版微信，"
+                        + "3. 仍不生效：更新微信到官方最新版，"
                         + "覆盖安装（保留聊天记录）后再重启手机\n"
-                        + "4. 还不行：导出日志，加入问题反馈群 " + FEEDBACK_GROUP + "\n\n"
+                        + "4. 还不行：导出日志，加入 Telegram 反馈群 " + TELEGRAM_GROUP + "\n\n"
                         + "【两种模式】\n"
                         + "· 全自动（激进，仅 B站）：更省事，可能触发风控\n"
                         + "· 保守：广告手动退出，也会照常发奖\n"
                         + "· 微信 / 抖音使用各自固定逻辑，不受此开关影响\n\n"
                         + "作者：玩了个机儿（酷安同名）\n"
                         + "GitHub：github.com/alei2020/BiliAdSkip\n"
-                        + "问题反馈 QQ 群：" + FEEDBACK_GROUP)
+                        + "问题反馈 Telegram 群：" + TELEGRAM_GROUP)
                 .setPositiveButton("知道了", null)
                 .show();
     }

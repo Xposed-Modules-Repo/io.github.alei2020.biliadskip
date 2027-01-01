@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.alei2020.biliadskip"
-    android:versionCode="83"
-    android:versionName="2.5.32">
+    android:versionCode="84"
+    android:versionName="2.5.33">
     <queries>
         <package android:name="tv.danmaku.bili" />
         <package android:name="com.tencent.mm" />
         <package android:name="com.ss.android.ugc.aweme" />
-        <package android:name="com.tencent.mobileqq" />
-        <package android:name="com.tencent.qqlite" />
     </queries>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -18,7 +16,7 @@
 
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:hasCode="true">
         <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposeddescription" android:value="跳过 B站 / 微信 / 抖音小游戏激励广告，跳过广告照拿奖励" />
+        <meta-data android:name="xposeddescription" android:value="非官方、非商业个人学习研究工具；仅本机广告跳过和激励领取，不涉及付费内容破解、数据窃取、攻击、商业代刷、批量刷奖励或绕过平台风控；与腾讯、微信、哔哩哔哩、酷安及其关联公司无任何关联；使用风险自担；禁止商业售卖、付费代刷、批量操作和恶意分发；如有侵权请通过 Telegram https://t.me/alei191 联系，核实后立即删除；支持 B站、微信小程序/小游戏/视频号短剧和抖音小游戏。" />
         <meta-data android:name="xposedminversion" android:value="93" />
         <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
         <activity android:name="com.bili.unlockad.SettingsActivity"

@@ -43,7 +43,7 @@ public class FeedbackActivity extends Activity {
     private static final String DY_LOG = DY_MEDIA + "bili_unlockad_dy.log";
     private static final String ISSUE_URL =
             "https://github.com/alei2020/BiliAdSkip/issues/new?labels=bug&title=%5BBUG%5D%20";
-    private static final String FEEDBACK_GROUP = "1009764004";
+    private static final String TELEGRAM_GROUP = "https://t.me/TGGNJL";
     private static final int REQ_EXPORT = 1001;
 
     private TextView infoView;
@@ -66,7 +66,7 @@ public class FeedbackActivity extends Activity {
                 + "不生效怎么办：只保留本模块，点设置页「结束微信所有后台进程」强停微信；仍无效，到微信官网下载最新版微信"
                 + "覆盖安装（保留聊天记录）后再重启手机。\n"
                 + "微信风控较严格：看激励视频建议点开后等 3~5 秒再关闭，较稳。\n"
-                + "问题反馈 QQ 群：" + FEEDBACK_GROUP);
+                + "问题反馈 Telegram 群：" + TELEGRAM_GROUP);
         tip.setTextSize(13);
         root.addView(tip, lp());
 
@@ -137,12 +137,16 @@ public class FeedbackActivity extends Activity {
         root.addView(btnCoolapk, lp());
 
         Button btnGroup = new Button(this);
-        btnGroup.setText("⑤ 问题反馈 QQ 群：" + FEEDBACK_GROUP + "（点击复制群号）");
+        btnGroup.setText("⑤ 问题反馈 Telegram 群：" + TELEGRAM_GROUP + "（点击打开）");
         btnGroup.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("qq_group", FEEDBACK_GROUP));
-                toast("群号已复制，打开 QQ 搜索加入");
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM_GROUP)));
+                } catch (Throwable t) {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("telegram_group", TELEGRAM_GROUP));
+                    toast("Telegram 链接已复制");
+                }
             }
         });
         root.addView(btnGroup, lp());
